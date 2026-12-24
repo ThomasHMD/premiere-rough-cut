@@ -18,6 +18,9 @@ Born from the editor's feedback on a first preview: animations not on screen lon
 in the time of one word; it should feel dynamic and interesting, not nervous and stressful.
 """
 
+from pathlib import Path
+import sys
+
 # Minimums
 MIN_PLEIN = {"chapter-card": 3.0, "question-card": 2.8, "chapitre": 3.0, "titre": 2.8, "mx-chapitre": 3.0, "mx-extinction": 3.0}   # full-screen cards
 MIN_SUR = 2.6          # an overlay holds at least 2.6 s…
@@ -402,9 +405,281 @@ def sobriete(SEG, BROLLS, tc):
     return out
 
 
-def controles(SEG, BROLLS, words, CITES, tc, voix_seule=()):
-    """All the plan's blocking checks (call after `volets()`): on the word, cited works shown, restraint."""
-    return avant_le_mot(SEG, tc) + cites(words, SEG, BROLLS, CITES, tc, voix_seule=voix_seule) + sobriete(SEG, BROLLS, tc)
+PHOTO_MIN = 3.0        # a photo stays on screen at least 3 s...
+PHOTO_LEGENDE = 0.25   # ... plus 0.25 s per caption word beyond 4
+PHOTO_HAUT = 0.70      # ... and takes at least 70% of the screen height
+SCENES_PHOTO = {"accrochage"}   # components that show ONE photo (or a series of photos) large
+
+
+def _legende_mots(im):
+    return len(((im.get("legende") or "") + " " + (im.get("sous") or "")).split())
+
+
+def duree_photo_min(im):
+    """Minimum duration of a photo: 3 s, plus the time to read its caption."""
+    return PHOTO_MIN + PHOTO_LEGENDE * max(0, _legende_mots(im) - 4)
+
+
+def hauteur_photo(data, i):
+    """Height (px out of 1080) of photo i of an `accrochage` scene, the same formula as the component (murs.tsx)."""
+    ims = data.get("images", [])
+    top = 280 if data.get("titre") else (112 if data.get("eyebrow") else 60)
+    reserve = (104 if any(x.get("legende") or x.get("sous") for x in ims) else 40) + (90 if data.get("mots") else 0)
+    h = min(800, 1080 - top - reserve - 28)
+    if data.get("sequence"):
+        return min(h, 1700 * ims[i]["h"] / ims[i]["w"])
+    ws = lambda hh: sum(hh * x["w"] / x["h"] + 28 for x in ims) + 70 * max(0, len(ims) - 1)
+    return h * min(1.0, 1700 / ws(h))
+
+
+def photos(SEG, tc):
+    """PHOTOS: each photo of an `accrochage` scene holds at least PHOTO_MIN s (plus its caption) from its cue to the
+    next one (the last one until the end of the scene; without `sequence`, all stay on screen until the end) and takes at
+    least 70% of the screen height."""
+    out = []
+    for s in SEG:
+        if s.get("component") not in SCENES_PHOTO:
+            continue
+        d = s.get("data", {})
+        ims = d.get("images", [])
+        cues = s.get("cues", [])
+        for i, im in enumerate(ims):
+            at = cues[i] if i < len(cues) else 0.15
+            fin_i = (cues[i + 1] if i + 1 < len(ims) and i + 1 < len(cues) else s["durationSec"]) if d.get("sequence") else s["durationSec"]
+            vu = fin_i - at
+            if vu < duree_photo_min(im) - 0.05:
+                out.append(f"{tc(s['_start'] + at)} SHORT PHOTO: {s['id']} #{i + 1} {vu:.1f} s < {duree_photo_min(im):.1f} s")
+            h = hauteur_photo(d, i)
+            if h < PHOTO_HAUT * 1080 - 1:
+                out.append(f"{tc(s['_start'])} SMALL PHOTO: {s['id']} #{i + 1} {h:.0f} px < {PHOTO_HAUT * 1080:.0f} px (sequence: true?)")
+    return out
+
+
+def brolls_doubles(BROLLS, SEG, tc):
+    """B-ROLL TWICE: no b-roll file (nor scene video, wipes apart) is used twice in the sequence."""
+    out = []
+    vus = {}
+    for _, f, a, d in BROLLS:
+        vus.setdefault(f, []).append(a)
+    for f, l in vus.items():
+        if len(l) > 1:
+            out.append(f"{tc(l[1])} B-ROLL TWICE: {f} at {', '.join(tc(x) for x in l)}")
+    sv = {}
+    for s in SEG:
+        for it in s.get("data", {}).get("items", []) if isinstance(s.get("data", {}).get("items"), list) else []:
+            if isinstance(it, dict) and it.get("kind") == "video":
+                sv.setdefault(it["src"], []).append(s["id"])
+    for f, l in sv.items():
+        if len(l) > 1:
+            out.append(f"B-ROLL TWICE: {f} in the scenes {', '.join(l)}")
+    return out
+
+
+_MOIS = (r"january|february|march|april|may|june|july|august|september|october|november|december|"
+         r"janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre")  # fr-ok
+
+
+def dates(SEG, tc):
+    """ADDED DATE: no "December 4" / "4 December" in the texts of the scenes. A year on its own passes
+    (caption of a work: "Diane Arbus · 1962")."""
+    import re
+    motif = re.compile(rf"\b\d{{1,2}}(?:er|st|nd|rd|th)?\s+(?:{_MOIS})\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{{1,2}}(?:st|nd|rd|th)?\b", re.I)
+    out = []
+
+    def textes(v):
+        if isinstance(v, str):
+            yield v
+        elif isinstance(v, dict):
+            for x in v.values():
+                yield from textes(x)
+        elif isinstance(v, list):
+            for x in v:
+                yield from textes(x)
+    for s in SEG:
+        for t in textes(s.get("data", {})):
+            m = motif.search(t)
+            if m:
+                out.append(f"{tc(s['_start'])} ADDED DATE: {s['id']} \"{m.group(0)}\"")
+    return out
+
+
+# --- NAME WITHOUT WORK and "USUALLY" ------------------------------------------------------------------------------
+# Two taste rules that became checks: a photographer's name is shown with the work, and a habit ("usually...") is
+# illustrated with OTHER projects than the shoot of the video.
+
+CACHE_NOMS = Path(__file__).resolve().parents[1] / "references" / "photographer-names.json"
+FENETRE_OEUVRE = 10.0            # a name card: a photo scene must start or run within the next 10 s
+FENETRE_HABITUDE = 5.0           # "usually": no photo of the shoot within 5 s
+SCENES_OEUVRE = SCENES_PHOTO   # the scenes that show photos
+PHRASES_HABITUDE = ("usually", "in general", "normally", "most of the time",
+                    "d'habitude", "en général", "normalement", "la plupart du temps")  # fr-ok
+EXT_PHOTO = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".raf", ".dng", ".cr3", ".arw", ".nef"}
+
+
+def _norm_mots(x):
+    import re as _re
+    import unicodedata as _u
+    return _re.sub(r"[^a-z0-9]+", " ", _u.normalize("NFKD", x).encode("ascii", "ignore").decode().lower()).split()
+
+
+def _textes(v):
+    if isinstance(v, str):
+        yield v
+    elif isinstance(v, dict):
+        for x in v.values():
+            yield from _textes(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from _textes(x)
+
+
+def noms_photographes():
+    """The photographers' names to watch for, from the optional file `references/photographer-names.json`
+    ({"noms": ["Diane Arbus", ...]}), written by you. Returns [] when the file is absent: the NAME WITHOUT WORK
+    check is then skipped."""
+    import json
+    if not CACHE_NOMS.exists():
+        return []
+    try:
+        return json.loads(CACHE_NOMS.read_text(encoding="utf-8"))["noms"]
+    except (ValueError, KeyError, TypeError):
+        print(f"warning: {CACHE_NOMS.name} is unreadable, the NAME WITHOUT WORK check is skipped")
+        return []
+
+def noms_sans_oeuvre(SEG, tc, noms, fenetre=FENETRE_OEUVRE):
+    """NAME WITHOUT WORK: a card whose text is a photographer's name (list `noms`; the surname alone counts, a year or two
+    extra words too: "Diane Arbus · 1962") must be followed, within `fenetre` s, by a photo scene (`accrochage`) on
+    screen. Otherwise it is refused: a name without its work. Photo scenes themselves (their caption carries the name)
+    are not cards. An empty list means nothing to check."""
+    if not noms:
+        return []
+    formes = set()
+    for n in noms:
+        t = tuple(_norm_mots(n))
+        if t:
+            formes.add(t)
+            if len(t) >= 2 and len(t[-1]) >= 4:
+                formes.add((t[-1],))
+    photos_ = [(x["_start"], fin(x)) for x in SEG if x.get("component") in SCENES_OEUVRE]
+    out = []
+    for sc in SEG:
+        if sc.get("component") in SCENES_OEUVRE or sc.get("component") == "volet":
+            continue
+        for t in _textes(sc.get("data", {})):
+            tok = tuple(_norm_mots(t))
+            carte = next((f for f in formes if tok[:len(f)] == f and len(tok) - len(f) <= 3), None)
+            if carte:
+                a = sc["_start"]
+                if not any(pa <= a + fenetre and pb >= a for pa, pb in photos_):
+                    out.append(f"{tc(a)} NAME WITHOUT WORK: {sc['id']} \"{t}\": no photo scene within {fenetre:.0f} s "
+                               f"(show the work large, or remove the card)")
+                break
+    return out
+
+
+def _photos_du_tournage(tournage):
+    """(file names without extension, trailing numbers of 3 digits or more) of the photos of the shoot folder."""
+    import re
+    stems, nums = set(), set()
+    for f in Path(tournage).rglob("*"):
+        if f.suffix.lower() in EXT_PHOTO and not f.name.startswith("."):
+            stems.add(f.stem.lower())
+            m = re.search(r"(\d{3,})$", f.stem)
+            if m:
+                nums.add(m.group(1))
+    return stems, nums
+
+
+def _photos_a_l_ecran(SEG):
+    """[(scene, photo path, start, end)]: every image of the scenes (per cue for `accrochage`)."""
+    out = []
+    for s in SEG:
+        d = s.get("data", {})
+        if s.get("component") in SCENES_PHOTO:
+            cues = s.get("cues", [])
+            ims = d.get("images", [])
+            for i, im in enumerate(ims):
+                at = cues[i] if i < len(cues) else 0.15
+                fin_i = (cues[i + 1] if i + 1 < len(ims) and i + 1 < len(cues) else s["durationSec"]) if d.get("sequence") else s["durationSec"]
+                out.append((s, im.get("origine") or im.get("src") or "", s["_start"] + at, s["_start"] + fin_i))
+        else:
+            for t in _textes(d):
+                if Path(t).suffix.lower() in EXT_PHOTO:
+                    out.append((s, t, s["_start"], fin(s)))
+    return out
+
+
+def d_habitude(words, SEG, tc, tournage, justifie=None, fenetre=FENETRE_HABITUDE):
+    """USUALLY: "usually", "in general", "normally", "most of the time" (or their French forms) in the transcript, within
+    `fenetre` s of a photo of the shoot (a file of the `tournage` folder, recognized by its name or by the number that ends
+    its name, or by an `origine` field of the image under that folder). A usual practice is shown with OTHER projects,
+    never with the shoot of the video. An alert to justify in the plan: `justifie` = {scene id: reason}."""
+    import re
+    justifie = justifie or {}
+    if not tournage or not Path(tournage).is_dir():
+        return [f"USUALLY: shoot folder not found ({tournage}): check not done"]
+    stems, nums = _photos_du_tournage(tournage)
+    racine = str(Path(tournage).resolve())
+
+    def du_tournage(chemin):
+        p = Path(chemin)
+        if p.is_absolute() and str(p.resolve()).startswith(racine):
+            return True
+        m = re.search(r"(\d{3,})$", p.stem)
+        return p.stem.lower() in stems or bool(m and m.group(1) in nums)
+
+    vues = [(s, c, a, b) for s, c, a, b in _photos_a_l_ecran(SEG) if du_tournage(c)]
+    toks = [(t, i) for i, w in enumerate(words) for t in _norm_mots(w["word"])]
+    out = []
+    for phrase in PHRASES_HABITUDE:
+        p = _norm_mots(phrase)
+        for k in range(len(toks) - len(p) + 1):
+            if not all(toks[k + j][0] == p[j] for j in range(len(p))):
+                continue
+            t = words[toks[k][1]]["start"]
+            for s, c, a, b in vues:
+                if a - fenetre <= t <= b + fenetre and s.get("id") not in justifie:
+                    out.append(f"{tc(t)} USUALLY: \"{phrase}\" within {fenetre:.0f} s of a photo of the shoot ({Path(c).name}, "
+                               f"scene {s['id']}): show the usual practice with other projects, "
+                               f"or justify it in the plan (justifie_habitude={{\"{s['id']}\": \"reason\"}})")
+                    break
+    return out
+
+
+def d_habitude_sans_tournage(words, SEG, tc, justifie=None, fenetre=FENETRE_HABITUDE):
+    """Without a shoot folder: any photo on screen within `fenetre` s of a "usually" has to be judged. A plan without
+    that coincidence passes; otherwise give `tournage=` or justify."""
+    justifie = justifie or {}
+    vues = list(_photos_a_l_ecran(SEG))
+    toks = [(t, i) for i, w in enumerate(words) for t in _norm_mots(w["word"])]
+    out = []
+    for phrase in PHRASES_HABITUDE:
+        p = _norm_mots(phrase)
+        for k in range(len(toks) - len(p) + 1):
+            if not all(toks[k + j][0] == p[j] for j in range(len(p))):
+                continue
+            t = words[toks[k][1]]["start"]
+            for s, c, a, b in vues:
+                if a - fenetre <= t <= b + fenetre and s.get("id") not in justifie:
+                    out.append(f"{tc(t)} USUALLY: \"{phrase}\" within {fenetre:.0f} s of a photo ({Path(c).name}, scene {s['id']}) "
+                               f"and `tournage=` is not given to controles(): give it (folder of the photos of the shoot), "
+                               f"or justify (justifie_habitude={{\"{s['id']}\": \"reason\"}})")
+                    break
+    return out
+
+
+def controles(SEG, BROLLS, words, CITES, tc, voix_seule=(), tournage=None, justifie_habitude=None, noms=None):
+    """All the plan's blocking checks (call after `volets()`): on the word, cited works shown, restraint, photos, b-rolls,
+    dates, NAME WITHOUT WORK (only when references/photographer-names.json exists or `noms` is given), USUALLY (give
+    `tournage`, the folder of the photos of the shoot, to know where a photo comes from)."""
+    fautes = (avant_le_mot(SEG, tc) + cites(words, SEG, BROLLS, CITES, tc, voix_seule=voix_seule) + sobriete(SEG, BROLLS, tc)
+              + photos(SEG, tc) + brolls_doubles(BROLLS, SEG, tc) + dates(SEG, tc)
+              + noms_sans_oeuvre(SEG, tc, noms if noms is not None else noms_photographes()))
+    if tournage:
+        fautes += d_habitude(words, SEG, tc, tournage, justifie_habitude)
+    else:  # without `tournage=` the origin of a photo is unknown: blocking only where there is something to judge
+        fautes += d_habitude_sans_tournage(words, SEG, tc, justifie_habitude)
+    return fautes
 
 
 def _self_test():
@@ -436,9 +711,48 @@ def _self_test():
     attend("curtain at the edge of a DS scene", sobriete([sc("volet-in", "volet", 39.8, 0.5), sc("carte", "carte", 40, 4)], [], tc), False)
     # tenue() lengthens a scene so it can be read, never over the start of a b-roll (a scene once hid a b-roll,
     # garde_premiere HIDDEN)
-    seg = [sc("locked", "mx-terminal", 20, 3)]
-    tenue(seg, [], [("03", "03_pellicules.mp4", 25.0, 4.0)], 100, tc, lecture={"locked": 8})
+    seg = [sc("enfermes", "mx-terminal", 20, 3)]
+    tenue(seg, [], [("03", "03_pellicules.mp4", 25.0, 4.0)], 100, tc, lecture={"enfermes": 8})
     attend("scene lengthened for reading, stopped at the b-roll", [s for s in seg if s["_start"] + s["durationSec"] > 25.0 + 1e-6], False)
+    im = lambda l="": {"src": "a.jpg", "w": 1500, "h": 1000, "legende": l}
+    attend("2 s photo", photos([sc("p", "accrochage", 10, 2.0, cues=(0.0,), data={"images": [im()], "eyebrow": "x"})], tc), True)
+    attend("3.5 s photo, large", photos([sc("p", "accrochage", 10, 3.5, cues=(0.0,), data={"images": [im()], "eyebrow": "x"})], tc), False)
+    attend("two photos side by side (too small)", photos([sc("p", "accrochage", 10, 8.0, cues=(0.0, 0.5), data={"images": [im(), im()], "eyebrow": "x"})], tc), True)
+    attend("two photos in a row, 4 s each", photos([sc("p", "accrochage", 10, 8.0, cues=(0.0, 4.0), data={"images": [im(), im()], "sequence": True, "eyebrow": "x"})], tc), False)
+    attend("two photos in a row, the first one 2 s", photos([sc("p", "accrochage", 10, 8.0, cues=(0.0, 2.0), data={"images": [im(), im()], "sequence": True, "eyebrow": "x"})], tc), True)
+    attend("same b-roll twice", brolls_doubles([("03", "03_a.mp4", 10.0, 3.0), ("03", "03_a.mp4", 50.0, 3.0)], [], tc), True)
+    attend("all b-rolls different", brolls_doubles([("03", "03_a.mp4", 10.0, 3.0), ("03", "03_b.mp4", 50.0, 3.0)], [], tc), False)
+    attend("same video in two scenes", brolls_doubles([], [sc("a", "carte", 1, 3, data={"items": [{"src": "x.mp4", "kind": "video"}]}), sc("b", "carte", 9, 3, data={"items": [{"src": "x.mp4", "kind": "video"}]})], tc), True)
+    attend("caption with a full date", dates([sc("p", "accrochage", 10, 4, data={"images": [im("Lyon, 4 December")]})], tc), True)
+    attend("caption with a year only", dates([sc("p", "accrochage", 10, 4, data={"images": [im("Diane Arbus · 1962")]})], tc), False)
+    # NAME WITHOUT WORK (names given: the check does not depend on a file in the test)
+    noms = ["Diane Arbus", "Vivian Maier", "Brassaï"]  # fr-ok
+    carte = lambda t, a=10: sc("nom", "carte", a, 3, data={"titre": t})
+    foto = lambda a: sc("p", "accrochage", a, 4, cues=(0.0,), data={"images": [im()], "eyebrow": "x"})
+    attend("card \"Diane Arbus\" without a photo", noms_sans_oeuvre([carte("Diane Arbus")], tc, noms), True)
+    attend("card \"Diane Arbus · 1962\" without a photo", noms_sans_oeuvre([carte("Diane Arbus · 1962")], tc, noms), True)
+    attend("surname-only card \"Maier\" without a photo", noms_sans_oeuvre([carte("Maier")], tc, noms), True)
+    attend("name card, photo 3 s later", noms_sans_oeuvre([carte("Diane Arbus"), foto(13)], tc, noms), False)
+    attend("name card, photo at 14 s (outside the 10 s)", noms_sans_oeuvre([carte("Diane Arbus"), foto(24)], tc, noms), True)
+    attend("card that is not a name (\"Medium format\")", noms_sans_oeuvre([carte("Medium format")], tc, noms), False)
+    attend("sentence starting with the name (not a name card)", noms_sans_oeuvre([carte("Diane Arbus photographed people on the margins in New York")], tc, noms), False)
+    attend("no list of names: nothing to check", noms_sans_oeuvre([carte("Diane Arbus")], tc, []), False)
+    # D'HABITUDE
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        (Path(td) / "IMG_2581.JPG").write_bytes(b"")
+        dits = lambda *m: [{"word": x, "start": t, "end": t + 0.3} for x, t in m]
+        accro = lambda i, a, f: sc(i, "accrochage", a, 4, cues=(0.0,), data={"images": [{"src": f, "w": 1500, "h": 1000}], "eyebrow": "x"})
+        attend("\"d'habitude\" with a shoot photo 2 s away", d_habitude(dits(("d'habitude", 10.0)), [accro("a", 12, "scenes/x/ex-2581.jpg")], tc, td), True)  # fr-ok
+        attend("\"en general\" with a shoot photo that ended 2 s before", d_habitude(dits(("en", 20.0), ("général", 20.2)), [accro("a", 14, "scenes/x/IMG_2581.JPG")], tc, td), True)  # fr-ok
+        attend("\"most of the time\" with a shoot photo", d_habitude(dits(("most", 5.0), ("of", 5.1), ("the", 5.2), ("time", 5.3)), [accro("a", 6, "scenes/x/ex-2581.jpg")], tc, td), True)
+        attend("\"normally\" with a shoot photo", d_habitude(dits(("normally", 10.0)), [accro("a", 10, "scenes/x/ex-2581.jpg")], tc, td), True)
+        attend("\"usually\" with a photo from another project", d_habitude(dits(("usually", 10.0)), [accro("a", 10, "scenes/x/other-013142.jpg")], tc, td), False)
+        attend("\"usually\" with a shoot photo 20 s away", d_habitude(dits(("usually", 10.0)), [accro("a", 30, "scenes/x/ex-2581.jpg")], tc, td), False)
+        attend("\"usually\" justified in the plan", d_habitude(dits(("usually", 10.0)), [accro("a", 10, "scenes/x/ex-2581.jpg")], tc, td, {"a": "reason"}), False)
+        attend("without tournage= and no coincidence: passes", d_habitude_sans_tournage(dits(("usually", 10.0)), [accro("a", 30, "scenes/x/ex-2581.jpg")], tc), False)
+        attend("without tournage= with a photo 2 s away: fails", d_habitude_sans_tournage(dits(("usually", 10.0)), [accro("a", 12, "scenes/x/ex-2581.jpg")], tc), True)
+        attend("shoot folder not found: says so", d_habitude(dits(("usually", 10.0)), [], tc, td + "/nul"), True)
     return ok
 
 

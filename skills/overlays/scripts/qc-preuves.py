@@ -214,7 +214,7 @@ for sg in segs:
                 col = px[iy0:iy1, max(0, ix - 3):max(0, ix + 3)] if 0 < ix < px.shape[1] else None
                 if col is not None and col.size and col.sum() > 4:
                     defauts.append(f"step {i}: text cut by the {cote} edge")
-    if kind != "mail" and notes:                                                   # 4
+    if kind != "mail" and notes and not d.get("fondu"):                            # 4 (fondu: the paper is erased under the notes)
         t = 1.0
         while t < dur - 0.3:
             s, cx, cy = at(t); y = 70

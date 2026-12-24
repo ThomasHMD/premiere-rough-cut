@@ -4,6 +4,7 @@ feedback on the first preview of a video. Each test exits with code 1 if it fail
 
     python3 qc-sequence.py derive <clip> <preview.mp4>       voice of the preview vs the clip, per segment: |offset| <= 20 ms
     python3 qc-sequence.py flash  <preview.mp4> <base.mp4>   face visible <= 6 frames between two blocks: 0
+    python3 qc-sequence.py autotest                         synthetic cases for `tenue` (a gap between overlays is tolerated, a real gap is found)
     python3 qc-sequence.py tenue  <premiere-sequence.xml>    real on-screen time of each element: none under the threshold
     python3 qc-sequence.py camera <props.json>...            demo camera: 0 zoom back-and-forth, 0 gesture late by > 0.5 s
     python3 qc-sequence.py mots   <preview.mp4> <transcript.json>   whisper on the preview vs the plan's words: no drift
@@ -172,16 +173,25 @@ def pistes_video(seq):
     return out
 
 
-def tenue(xml):
-    seuil = {2: 2.5, 3: 2.5, 4: 2.0}   # V2 demos and b-rolls, V3 full-screen, V4 overlays
-    seq = ET.parse(xml).getroot().find(".//sequence")
+def lire_clips(seq):
+    """Clips read by ROLE and not by track number (the number depends on the presence of V1 and of the zoom track:
+    a V4 overlay track was once taken for the full-screen track).
+    Returns [(start, end, name, alpha, track rank)] of the tracks kept above V1, wipes excluded (0.5 s transitions)."""
+    out = []
+    for rang, tr in enumerate(pistes_video(seq)[1:]):
+        for it in tr.findall("clipitem"):
+            nom = it.findtext("name") or "?"
+            if int(it.findtext("start")) >= 0 and it.findtext("enabled") != "FALSE" and "volet" not in nom.lower():
+                out.append((int(it.findtext("start")), int(it.findtext("end")), nom, it.findtext("alphatype") == "straight", rang))
+    return out
+
+
+def analyse_tenue(seq):
+    """Returns (court, eclairs, fps): court = [(t, role, name, placed, seen)], eclairs = [(end frame of a block, start frame of the next)].
+    Roles: full-screen (opaque, 2.5 s minimum) and overlay (alpha, 2 s minimum); only full-screen ones hide the camera."""
     fps = float(seq.findtext("rate/timebase")) * (1000 / 1001 if seq.findtext("rate/ntsc") == "TRUE" else 1)
-    tracks = []
-    for tr in pistes_video(seq):
-        tracks.append([(int(it.findtext("start")), int(it.findtext("end")), it.findtext("name") or "?",
-                        it.findtext("alphatype") == "straight")
-                       for it in tr.findall("clipitem")
-                       if int(it.findtext("start")) >= 0 and it.findtext("enabled") != "FALSE"])
+    clips = lire_clips(seq)
+    opaques = [(s, e) for s, e, _, alpha, _ in clips if not alpha]
 
     def vu(a, b, couvre):
         cur, v = a, 0
@@ -191,34 +201,59 @@ def tenue(xml):
         return v + max(0, b - cur)
 
     court = []
-    for k, clips in enumerate(tracks, start=1):
-        if k not in seuil:
-            continue
-        # a transparent overlay (stamp, retro screen placed on a stack of cards) does not hide what is under it
-        dessus = [(s, e) for cl in tracks[k:] for s, e, _, alpha in cl if not alpha]
-        for s, e, n, _ in clips:
-            if "volet" in n:   # intended 0.5 s transition, on the overlays track
-                continue
-            v = vu(s, e, dessus) / fps
-            if v < seuil[k]:
-                court.append((s / fps, k, n, (e - s) / fps, v))
-    for t, k, n, d, v in sorted(court):
-        print(f"{int(t // 60):02d}:{t % 60:05.2f}  V{k}  {n[:40]:40s} placed {d:5.2f} s, seen {v:5.2f} s")
-    print(f"{len(court)} element(s) under the threshold")
-    # flash camera returns: less than 1.2 s of face between two full-screen blocks (V2 and V3)
-    pl = sorted((s, e) for cl in tracks[1:3] for s, e, _, _ in cl)
+    for s, e, n, alpha, rang in clips:
+        # what hides a clip: the opaque full-screen clips of the tracks above (a transparent overlay hides nothing)
+        dessus = [(s2, e2) for s2, e2, _, a2, r2 in clips if not a2 and r2 > rang]
+        v = vu(s, e, dessus) / fps
+        if v < (2.0 if alpha else 2.5):
+            court.append((s / fps, "overlay" if alpha else "full-screen", n, (e - s) / fps, v))
+    # flash camera returns: less than 1.2 s of face between two full-screen blocks
     cover = []
-    for s, e in pl:
+    for s, e in sorted(opaques):
         if cover and s <= cover[-1][1] + 1:
             cover[-1][1] = max(cover[-1][1], e)
         else:
             cover.append([s, e])
     eclairs = [(b, a2) for (_, b), (a2, _) in zip(cover, cover[1:]) if (a2 - b) / fps < 1.2]
+    return court, eclairs, fps
+
+
+def tenue(xml):
+    court, eclairs, fps = analyse_tenue(ET.parse(xml).getroot().find(".//sequence"))
+    for t, role, n, d, v in sorted(court):
+        print(f"{int(t // 60):02d}:{t % 60:05.2f}  {role:13s}  {n[:40]:40s} placed {d:5.2f} s, seen {v:5.2f} s")
+    print(f"{len(court)} element(s) under the threshold")
     for b, a2 in eclairs:
         t = b / fps
         print(f"{int(t // 60):02d}:{t % 60:05.2f}  camera return of {(a2 - b) / fps:.2f} s between two blocks")
     print(f"{len(eclairs)} camera return(s) shorter than 1.2 s")
     return not court and not eclairs
+
+
+def autotest():
+    """Synthetic cases for `tenue`: gaps between overlays (V4) tolerated, a real gap on the full-screen track (V3) detected."""
+    def clip(n, a, b, alpha=False, scale=False):
+        par = "<filter><effect><parameter><parameterid>scale</parameterid></parameter></effect></filter>" if scale else ""
+        return (f"<clipitem><name>{n}</name><start>{a}</start><end>{b}</end><enabled>TRUE</enabled>"
+                f"{'<alphatype>straight</alphatype>' if alpha else ''}{par}</clipitem>")
+
+    def xml(v3, v4):
+        pistes = ["", clip("RUSH543.MOV", 0, 100, scale=True), "".join(v3), "".join(v4),
+                  clip("ANIM-S-volet-in.mov", 500, 512, True)]
+        t = "".join(f"<track>{x}</track>" for x in pistes)
+        return ET.fromstring(f"<sequence><rate><timebase>24</timebase></rate><media><video>{t}</video></media></sequence>")
+
+    scenes = [clip("ANIM-S-a.mp4", 0, 240), clip("ANIM-S-b.mp4", 480, 720)]
+    ok = True
+    for nom, v3, v4, attendu in (
+            ("0.1 s gaps between overlays", scenes, [clip("o1.mov", 0, 100, True), clip("o2.mov", 102, 200, True)], (0, 0)),
+            ("0.5 s camera return between two full screens", [clip("ANIM-S-a.mp4", 0, 240), clip("ANIM-S-b.mp4", 252, 500)], [], (0, 1)),
+            ("1 s full screen", [clip("ANIM-S-a.mp4", 0, 24)], [], (1, 0))):
+        court, ecl, _ = analyse_tenue(xml(v3, v4))
+        bon = (len(court), len(ecl)) == attendu
+        ok &= bon
+        print(f"{'ok ' if bon else 'FAIL'} {nom}: {len(court)} short, {len(ecl)} flash(es), expected {attendu}")
+    return ok
 
 
 def camera(*props):
@@ -561,7 +596,7 @@ def coupes(xml, timeline, marge=6):
 
 if __name__ == "__main__":
     test = {"derive": derive, "flash": flash, "tenue": tenue, "camera": camera, "mots": mots, "planches": planches,
-            "bords": bords, "scenes": scenes, "zooms": zooms, "coupes": coupes}[sys.argv[1]]
+            "bords": bords, "scenes": scenes, "zooms": zooms, "coupes": coupes, "autotest": autotest}[sys.argv[1]]
     ok = test(*sys.argv[2:])
     print("OK" if ok else "FAIL")
     sys.exit(0 if ok else 1)

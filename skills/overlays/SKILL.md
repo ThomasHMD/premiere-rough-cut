@@ -341,13 +341,9 @@ defect: "right third" by eye puts stamps on hair and beard and cards on the ear 
 spans 38 to 64% of the width, the hair reaches near the top, and the speaker moves). Once the rough cut is
 validated:
 
-```bash
-python3 scripts/zone_libre.py mesurer <clip> <clip>_timeline.json <_Illustration_work folder>
-```
-
-4 frames per clip of THE SEQUENCE, face and silhouette detection (Apple Vision, `tete.swift` compiled in cache);
-`tetes.json` = forbidden zone per clip (head + 3%). Look once at `tetes-controle.jpg`: a raised hand or a book in
-front of the face skews the measure; a clip without a face takes the median box. In `plan.py`:
+Automatic head detection is not part of this kit: write `tetes.json` yourself from a few frames of each clip of THE
+SEQUENCE (format in the header of `zone_libre.py`; forbidden zone = head box + 3%). A raised hand or a book in front of
+the face does not belong to the head box. In `plan.py`:
 `Z.charger(tetes.json)`; overlays state their wishes (maximum size, height); after `habillage.tenue()`,
 `Z.poser(component, data, start, end)` sizes and places them from the head to the edge (text measured in the real
 fonts, long stamp or card on two or three lines, fall and ring of a stamp bounded); then `Z.controle(SEG)` stops
@@ -739,9 +735,31 @@ word that opens the theme, not at the beginning of the chapter that leads to it.
 ## Machine requirements
 
 See `INSTALL.md` of the kit: Node >= 20, Python 3 (numpy, scipy, soundfile, Pillow, OpenCV, Playwright), ffmpeg
-with `prores_ks`, whisper.cpp + `ggml-large-v3-turbo.bin`, Premiere Pro (FCP7 XML import), and macOS for the
-head measure (Apple Vision). Optional keys in `.env` (next to this skill, or at the project root): see
+with `prores_ks`, whisper.cpp + `ggml-large-v3-turbo.bin`, Premiere Pro (FCP7 XML import). Optional keys in `.env` (next to this skill, or at the project root): see
 `.env.example`.
+
+## Checks added to the guard and the plan
+
+`garde_premiere.py` also fails on: a frame with no video over the union of the tracks (GAP), a file of `Brolls/` placed
+twice (B-ROLL TWICE), a still shorter than 3 s (SHORT PHOTO), and, on the command line, more than one `.xml` at the root
+of `Illustration/` (ONE DELIVERABLE: the rest goes to `_travail/`). That rule, and the automatic request for the editor's
+base, only apply to an XML stored in a folder named `Illustration/`; next to the clip, pass `--base-editor` yourself.
+
+**Reworking a delivery the editor already touched**: their sequence is the base. Pass
+`--base-editor <project.prproj> --sequence-editor "<name>"`: every clip of theirs (social buttons, subscribe, outro,
+music, sounds) must be found again in the XML. `--decalage T=D` realigns after an insert, `--livre-precedent <my previous
+XML>` separates their additions and edits from your own clips, and `--retraits-voulus removals.json` ({media: reason})
+declares what was removed on purpose. The guard asks for the base by itself when the project holds a sequence named
+like a previous delivery. `timeline-from-prproj.py toutes-pistes <project> <sequence>` lists every clip of every track.
+`--verdict <file>` refuses a delivery without a reviewer's `VERDICT: OK` plus `sha256: <hash of that XML>`.
+
+`habillage.controles()` also checks photo duration and size, b-rolls used twice, full dates added in scene texts,
+a photo of the shoot next to "usually" (`tournage=<folder of the shoot's photos>`), and, only if you write
+`references/photographer-names.json` ({"noms": [...]}), a photographer's name card with no photo of their work.
+
+Scene options: `accrochage` takes `sequence: true` (one photo at a time, large; use it for more than one photo),
+`preuve` takes `fondu: true` and a `coche` step mode, `croyance` takes `parLigne: true`, `stat` takes `nocount` and
+`decimals`. `render-segments.py --xml-sortie <path>` rewrites an XML elsewhere without touching a delivery.
 
 ## Lessons
 

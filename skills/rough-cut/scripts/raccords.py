@@ -39,7 +39,7 @@ def masque(r):
 
 
 def air(par, t):
-    """Blanc continu autour de l'instant t (s) du montage (0 si t tombe en pleine parole)."""
+    """Continuous silence around time t (s) of the edit (0 if t falls in the middle of speech)."""
     i = min(len(par) - 1, max(0, int(t / HOP)))
     trouve = None
     for d in range(0, 31):                      # the join can fall within ±0.3 s

@@ -63,7 +63,7 @@ The kit ships **neutral**: blue accent `#2F5BEA`, Inter and Source Serif 4 fonts
 sound palette. It is a starting point, not an identity. With the user:
 
 1. **Their visual identity**: colors, fonts (`motion-design/SKILL.md`, "Apply your brand"). One theme file: `motion-design/src/illustration/theme.ts`.
-2. **Their sound palette**: keep the default palette or change its direction (`motion-design/reference/palette-sonore.md`). Have them listen to the contact sheet (`make-sfx.py --planche`) before approving.
+2. **Their sound palette**: keep the default palette or change its direction (`motion-design/reference/sound-palette.md`). Have them listen to the contact sheet (`make-sfx.py --planche`) before approving.
 3. **Their overlay level**: light (one premium scene per chapter, one lower third per minute) or dense (scenes over 60 to 70% of the frame). See "Editorial golden rule" in `overlays/SKILL.md`.
 4. **Their reference voice**: `python3 motion-design/scripts/make-sfx.py --voix <one of their clips>` measures their level; copy the value into `VOIX_REF` so the sound effects land at the right volume.
 
@@ -80,7 +80,7 @@ theme, the sound palette), not only in the conversation.
 - **A delivered preview carries a number** (`apercu-v1.mp4`, `apercu-v2.mp4`): never overwrite what the user has already seen.
 - **Synced folder** (Dropbox, iCloud, Drive): keep `node_modules`, render caches and demo recordings out of the sync (`MONTAGE_DEPOT`, `MONTAGE_CACHE`, see `.env.example`). Look for "conflicted copy" files each time you resume.
 - **No cloned voice** in this kit: the voice is the user's.
-- **You choose sounds without hearing them.** You place a sound effect from its description; only the user can say whether it lands badly. Give them the numbered list (`sons-<video>.md`, written at each edit), A/B/C excerpts or a folder where they can delete what they dislike: anything that shortens their answer is worth more than a better choice on your part (`motion-design/reference/palette-sonore.md`, "Have the ear approve").
+- **You choose sounds without hearing them.** You place a sound effect from its description; only the user can say whether it lands badly. Give them the numbered list (`sons-<video>.md`, written at each edit), A/B/C excerpts or a folder where they can delete what they dislike: anything that shortens their answer is worth more than a better choice on your part (`motion-design/reference/sound-palette.md`, "Have the ear approve").
 
 ## Languages
 
@@ -102,11 +102,11 @@ install.sh          automatic install and check (--data, --dest, --check)
 skills/
   rough-cut/      SKILL.md, scripts/ (Python), languages/, references/ (lessons, XML format, verbal markers)
   subtitles/      SKILL.md, scripts/ (Python), languages/
-  overlays/       SKILL.md, scripts/ (Python), examples/ (plan, demo scenario), references/lecons.md, .env.example
-  motion-design/  SKILL.md, Remotion project (src/, public/), scripts/ (sounds, music, mix), reference/palette-sonore.md
+  overlays/       SKILL.md, scripts/ (Python), examples/ (plan, demo scenario), references/lessons.md, .env.example
+  motion-design/  SKILL.md, Remotion project (src/, public/), scripts/ (sounds, music, mix), reference/sound-palette.md
 ```
 
-Each `SKILL.md` is the reference for its skill. The `references/lecons.md` files say WHY the scripts do
+Each `SKILL.md` is the reference for its skill. The `references/lessons.md` files say WHY the scripts do
 what they do (everything comes from real edits compared with a human editor's work): read them before
 changing a script.
 

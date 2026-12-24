@@ -86,7 +86,7 @@ _par = raccords.masque(rms)
 
 
 def air_raccord(t):
-    """Blanc continu autour de l'instant t du montage (0 si t tombe en pleine parole)."""
+    """Continuous silence around time t of the edit (0 if t falls in the middle of speech)."""
     return raccords.air(_par, t)
 
 
@@ -138,7 +138,7 @@ for i, (s, e) in enumerate(keep):
         typ = types_coupe.get(round(keep[i - 1][1], 2), "")
         air = air_raccord(a0)
         if typ not in ("begaiement", "correction") and air < a.min_air:
-            flag += f"  ⚠ RACCORD SEC {air:.2f} s"
+            flag += f"  ⚠ DRY JOIN {air:.2f} s"
             serres.append((air, a0, typ))
             bad += 1
     lines.append(f"[{i:03d}] {s:7.1f}-{e:7.1f} ({e - s:5.1f} s){flag}\n   P  {ptxt}\n   W  {txt}")

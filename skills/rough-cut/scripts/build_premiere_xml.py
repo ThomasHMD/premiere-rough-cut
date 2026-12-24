@@ -75,7 +75,7 @@ def make_file_element(file_id, rush_path, total_frames, timebase, ntsc, width, h
     ET.SubElement(file_el, "duration").text = str(total_frames)
 
     media = ET.SubElement(file_el, "media")
-    if width:  # sans largeur : rush audio seul (voix off en WAV), pas de <video>
+    if width:  # no width: audio-only clip (voice-over as WAV), no <video>
         video = ET.SubElement(media, "video")
         video_sc = ET.SubElement(video, "samplecharacteristics")
         add_rate(video_sc, timebase, ntsc)
@@ -116,6 +116,36 @@ def make_audio_file_element(file_id, wav_path, total_frames, timebase, ntsc,
     ET.SubElement(audio_sc, "depth").text = "16"
     ET.SubElement(audio_sc, "samplerate").text = str(audio_rate)
     return file_el
+
+
+def detect_double_mono(rush_path, start=60, dur=60):
+    """True if left = right (mono microphone recorded as dual mono).
+    Measured over 60 s; when in doubt or on error, returns False (panned stereo)."""
+    import subprocess
+    try:
+        import numpy as np
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(start), "-t", str(dur),
+                              "-i", str(rush_path), "-map", "0:a:0", "-f", "f32le", "-"],
+                             capture_output=True, timeout=120).stdout
+        x = np.frombuffer(raw, dtype=np.float32)
+        if len(x) < 96000:
+            return False
+        x = x[: len(x) // 2 * 2].reshape(-1, 2)
+        return bool(np.corrcoef(x[:, 0], x[:, 1])[0, 1] > 0.999)
+    except Exception:
+        return False
+
+
+def add_pan(clipitem, value):
+    """FCP7 Audio Pan filter: -1 = left, 1 = right."""
+    eff = ET.SubElement(ET.SubElement(clipitem, "filter"), "effect")
+    for tag, txt in (("name", "Audio Pan"), ("effectid", "audiopan"), ("effectcategory", "audiopan"),
+                     ("effecttype", "audiopan"), ("mediatype", "audio")):
+        ET.SubElement(eff, tag).text = txt
+    par = ET.SubElement(eff, "parameter")
+    for tag, txt in (("parameterid", "pan"), ("name", "pan"), ("valuemin", "-1"),
+                     ("valuemax", "1"), ("value", str(value))):
+        ET.SubElement(par, tag).text = txt
 
 
 def make_clipitem(clipitem_id, name, file_el, in_f, out_f, start_f, end_f,
@@ -238,7 +268,8 @@ def main():
     xmeml = ET.Element("xmeml", {"version": "5"})
     sequence = ET.SubElement(xmeml, "sequence", {"id": project_name})
     ET.SubElement(sequence, "name").text = project_name
-    ET.SubElement(sequence, "duration").text = str(sequence_duration_f)
+    seq_duration_el = ET.SubElement(sequence, "duration")
+    seq_duration_el.text = str(sequence_duration_f)
     add_rate(sequence, timebase, ntsc)
     ET.SubElement(sequence, "in").text = "-1"
     ET.SubElement(sequence, "out").text = "-1"
@@ -302,16 +333,41 @@ def main():
 
         seq_frames = end_f
 
+    # Sequence duration = end of the last clip placed, not the rounded sum
+    if seq_frames:
+        seq_duration_el.text = str(seq_frames)
+
     # Track flags (video)
     ET.SubElement(v_track, "enabled").text = "TRUE"
     ET.SubElement(v_track, "locked").text = "FALSE"
 
     # ====== AUDIO TRACKS ======
     audio_media = ET.SubElement(media, "audio")
+    # Left = right (mono microphone recorded as dual mono):
+    # a single A1 track, voice centered, nothing to sum. meta["audio_mono"].
+    if "audio_mono" not in meta and audio_channels == 2 and not meta.get("audio_file"):
+        meta["audio_mono"] = detect_double_mono(rush_path, start=60 if duration > 62 else 0)
+        print(f"  Dual mono detected: {meta['audio_mono']}")
+    pistes = [1] if meta.get("audio_mono") else list(range(1, audio_channels + 1))
+    stereo = len(pistes) == 2
+    if stereo:
+        ET.SubElement(audio_media, "numOutputChannels").text = "2"
     audio_format = ET.SubElement(audio_media, "format")
     audio_sc = ET.SubElement(audio_format, "samplecharacteristics")
     ET.SubElement(audio_sc, "depth").text = "16"
     ET.SubElement(audio_sc, "samplerate").text = str(audio_rate)
+    # Stereo clip = 2 mono tracks. With no output routing or panning, Premiere
+    # centers both: L and R (often identical) add up on each speaker,
+    # +3 to +6 dB, and the voice clips in Premiere while
+    # QuickTime sounds clean. A1 → left, A2 → right.
+    if stereo:
+        outputs = ET.SubElement(audio_media, "outputs")
+        for ch in (1, 2):
+            g = ET.SubElement(outputs, "group")
+            ET.SubElement(g, "index").text = str(ch)
+            ET.SubElement(g, "numchannels").text = "1"
+            ET.SubElement(g, "downmix").text = "0"
+            ET.SubElement(ET.SubElement(g, "channel"), "index").text = str(ch)
 
     # Audio source: the clip, or a processed full-length WAV when meta["audio_file"] is set
     # (mix exported with the user's effects: see make_audio_file_element).
@@ -320,7 +376,7 @@ def main():
     first_audio_done = False
 
     # One track per audio channel (stereo = 2 tracks in standard Premiere XMEML)
-    for ch in range(1, audio_channels + 1):
+    for ch in pistes:
         a_track = ET.SubElement(audio_media, "track")
         seq_frames = 0
         for i, clip in enumerate(spine_clips):
@@ -349,9 +405,13 @@ def main():
                 True, timebase, ntsc, "audio",
                 audio_track_index=ch,
             )
+            if stereo:
+                add_pan(clipitem, -1 if ch == 1 else 1)
             a_track.append(clipitem)
             seq_frames = end_f
 
+        if stereo:
+            ET.SubElement(a_track, "outputchannelindex").text = str(ch)
         ET.SubElement(a_track, "enabled").text = "TRUE"
         ET.SubElement(a_track, "locked").text = "FALSE"
 

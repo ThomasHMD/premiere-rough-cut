@@ -129,7 +129,7 @@ function releve(root: HTMLElement, W: number, H: number) {
       if (o > 0.25 * Math.min(a.b.w * a.b.h, b.b.w * b.b.h)) fautes.push(`CHEVAUCHE « ${a.t} » / « ${b.t} »`);   // fr-ok
     }
   let images = 0;
-  root.querySelectorAll("img, video, canvas").forEach((el) => {
+  root.querySelectorAll("img, video, canvas, svg[data-contenu]").forEach((el) => {
     const b = box(el.getBoundingClientRect());
     if (opa(el) >= 0.3 && b.w * b.h > 0.02 * W * H && inter(b, { x: 0, y: 0, w: W, h: H }) > 0.01 * W * H) images++;
   });

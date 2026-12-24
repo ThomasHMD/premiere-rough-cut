@@ -21,7 +21,7 @@ export type FondAnimeProps = {
   mode: "fond" | "ombre" | "coins";
   cartes: Carte[];
   rayon: number;
-  periode: number; // secondes
+  periode: number; // seconds
   ondes: boolean;
 };
 

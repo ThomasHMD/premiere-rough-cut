@@ -29,10 +29,15 @@ Usage:
     python3 extract_prproj_transcript.py <project.prproj> <words_premiere.json> [--rush <clip.mov>]
 
 Several clips in the project = one transcript per clip.
-`--rush` picks the right one from the file duration: the one whose last word STARTS the
-latest without going past the end of the clip (not its end: a Premiere word duration can
-swallow the silence that follows and overflow the file), with a margin for the drift.
-Without `--rush`, the largest one is kept.
+`--rush` first picks the right one BY LINK (picking by duration gave a clip the transcript of
+another one whenever two durations were close):
+MasterClip (<Name>CLIPxxxx.MOV</Name>) -> <Clips> -> TranscriptClip -> TranscriptTextSegments
+(ObjectRef) -> ExternallyProvidedTranscriptDocument -> TranscriptData. The clip file name
+is compared with the MasterClip name. Fallback only when the link cannot be found (project
+without this attachment): the choice by duration below, with a warning.
+Choice by duration: the transcript whose last word STARTS the latest without going past the end
+of the clip (not its end: a Premiere word duration can swallow the silence that follows and
+overflow the file), with a margin for drift. Without `--rush`, the largest one is kept.
 """
 import base64
 import gzip
@@ -106,6 +111,35 @@ def read_blob(prproj_path):
     return [base64.b64decode(re.sub(r"\s", "", b)) for b in blobs]
 
 
+def blobs_by_media(prproj_path):
+    """{media name (MasterClip, lowercase): decoded TranscriptData block}, from the links of the XML.
+
+    MasterClip.Clips -> TranscriptClip.TranscriptTextSegments -> ExternallyProvidedTranscriptDocument.
+    ObjectIDs are not unique across classes (a column and a document can share the
+    number 208): always resolve with the tag name.
+    """
+    xml = gzip.open(prproj_path, "rb").read().decode("utf-8", "replace")
+    docs, tclips, out = {}, {}, {}
+    for m in re.finditer(r'<ExternallyProvidedTranscriptDocument ObjectID="(\d+)"[^>]*>(.*?)</ExternallyProvidedTranscriptDocument>',
+                         xml, re.S):
+        b = re.search(r'<TranscriptData Encoding="base64"[^>/]*>(.*?)</TranscriptData>', m.group(2), re.S)
+        if b:
+            docs[m.group(1)] = b.group(1)
+    for m in re.finditer(r'<TranscriptClip ObjectID="(\d+)"[^>]*>(.*?)</TranscriptClip>', xml, re.S):
+        r = re.search(r'<TranscriptTextSegments ObjectRef="(\d+)"', m.group(2))
+        if r:
+            tclips[m.group(1)] = r.group(1)
+    for m in re.finditer(r'<MasterClip ObjectUID="[^"]+"[^>]*>(.*?)</MasterClip>', xml, re.S):
+        name = re.search(r'<Name>(.*?)</Name>', m.group(1))
+        if not name:
+            continue
+        for ref in re.findall(r'<Clip Index="\d+" ObjectRef="(\d+)"', m.group(1)):
+            doc = tclips.get(ref)
+            if doc in docs:
+                out[name.group(1).strip().lower()] = base64.b64decode(re.sub(r"\s", "", docs[doc]))
+    return out
+
+
 def rush_duration(path):
     import subprocess
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -126,11 +160,22 @@ def main():
         sys.exit(1)
 
     decoded = [w for w in (decode(b) for b in read_blob(Path(args[0]))) if w]
+    linked = None
+    if rush:
+        blob = blobs_by_media(Path(args[0])).get(Path(rush).name.lower())
+        linked = decode(blob) if blob else None
+        if blob and not linked:
+            print("WARNING: transcript linked to this clip but empty, falling back to the duration",
+                  file=sys.stderr)
     if not decoded:
         print("ERROR: transcript found but empty (unexpected FlatBuffers schema?)",
               file=sys.stderr)
         sys.exit(3)
-    if rush:
+    if linked:
+        words = linked
+    elif rush:
+        print(f"WARNING: no MasterClip -> transcript link for {Path(rush).name}, "
+              "falling back to the duration (check the text)", file=sys.stderr)
         dur = rush_duration(rush)
         # margin: the transcript can drift by 0.14%; on a real video, its last words started
         # 1.6 to 2.1 s after the end of the file (realigned afterwards by calibrate_premiere_times.py)
@@ -152,6 +197,7 @@ def main():
     Path(args[1]).write_text(json.dumps(words, ensure_ascii=False))
     print(f"{len(words)} words, from {words[0]['start']:.2f}s to {words[-1]['end']:.2f}s"
           + (f" ({len(decoded)} transcripts in the project)" if len(decoded) > 1 else ""))
+
 
 
 def decode(blob):

@@ -284,8 +284,9 @@ export const StatTag: React.FC<SceneProps> = ({ data, cues }) => {
   const fade = useFadeOut(8);
   const at = cue(cues, 0, 0.05);
   const s = sp(at, { damping: 12, stiffness: 180 });
-  const k = ramp(t, at, at + 0.8, easeOut);
-  const v = Math.round((data?.value ?? 0) * k).toLocaleString("fr-FR").replace(/\s/g, " ");
+  const k = data?.nocount ? 1 : ramp(t, at, at + 0.8, easeOut);
+  const dec = data?.decimals ?? 0;
+  const v = dec > 0 ? ((data?.value ?? 0) * k).toFixed(dec).replace(".", ",") : Math.round((data?.value ?? 0) * k).toLocaleString("fr-FR").replace(/\s/g, " ");
   const left = data?.side === "left";
   return (
     <AbsoluteFill style={{ opacity: fade }}>

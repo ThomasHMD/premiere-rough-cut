@@ -89,7 +89,7 @@ def charger_geometrie(plan: dict):
     for nom, r in (("LOUPE", LOUPE), ("ECRAN_SRC", ECRAN_SRC)):
         ar = (r[2] - r[0]) / (r[3] - r[1])
         if abs(ar - W / H) > 0.02:
-            sys.exit(f"{nom} = {r} : rapport {ar:.3f}, attendu {W / H:.3f} (les cartes sont en 16:9)")
+            sys.exit(f"{nom} = {r}: ratio {ar:.3f}, expected {W / H:.3f} (the cards are 16:9)")
 
 def _ecran_layout():
     wc = 600; hc = wc * 5 / 4

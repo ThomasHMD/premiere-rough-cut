@@ -869,34 +869,78 @@ export const UneVoix: React.FC<SceneProps> = ({ data, cues }) => {
 /* Hanging: 1 to 4 framed images (white border, native ratio),        */
 /* caption under each, which enter on their word.                     */
 /* data: { eyebrow?, titre?, images: [{src, w, h, legende?, sous?}],   */
-/*   mots?: [string], tampon?: {text, k, x?, y?}, sombre?: bool }        */
+/*   mots?: [string], tampon?: {text, k, x?, y?}, sombre?: bool,       */
+/*   sequence?: bool (one photo at a time, each one large, from its    */
+/*   cue to the next: use it as soon as there is more than one photo) } */
 /* cues: one per image, then one per word, then what the stamp designates */
 export const Accrochage: React.FC<SceneProps> = ({ data, cues }) => {
   const t = useT();
   const sp = useSpringAt();
   const images: { src: string; w: number; h: number; legende?: string; sous?: string }[] = data?.images ?? [];
   const mots: string[] = data?.mots ?? [];
-  const head = !!(data?.eyebrow || data?.titre);
-  const top = head ? 280 : 130;
-  const maxH = (mots.length ? 900 : 960) - top - (images.some((i) => i.legende) ? 110 : 0);
+  const head = !!data?.titre;
+  const sequence = !!data?.sequence;
+  // LARGE PHOTO: a photo takes at least 70% of the screen height (756 px out of 1080).
+  // The heading sits above (small), the caption on one line below.
+  const top = head ? 280 : data?.eyebrow ? 112 : 60;
+  const reserve = (images.some((i) => i.legende || i.sous) ? 104 : 40) + (mots.length ? 90 : 0);
+  const maxH = Math.min(800, 1080 - top - reserve - 28);
   const gap = 70;
-  let hImg = maxH;
-  const wsum = (h: number) => images.reduce((a, im) => a + (h * im.w) / im.h + 28, 0) + gap * Math.max(0, images.length - 1);
-  if (wsum(hImg) > 1700) hImg = hImg * (1700 / wsum(hImg));
-  const total = wsum(hImg);
-  let x = (1920 - total) / 2;
-  const blocH = hImg + 28 + (images.some((i) => i.legende || i.sous) ? 110 : 0);
-  const bas = mots.length ? 900 : 1010;
-  const y0 = Math.max(top, top + (bas - top - blocH) / 2);
-  const kb = 1 + 0.03 * ramp(t, 0, 8, (v) => v);
   const sombre = !!data?.sombre;
+  const kb = 1 + 0.03 * ramp(t, 0, 8, (v) => v);
+  const rotOf = (i: number) => [-1.6, 1.3, -1.0, 1.8][i % 4];
+  const bloc = (im: { src: string; w: number; h: number; legende?: string; sous?: string }, i: number, hImg: number, left: number, at: number, show: number) => {
+    const w = (hImg * im.w) / im.h;
+    const s = sp(at, { damping: 14, stiffness: 150 });
+    const y0 = top + Math.max(0, (1080 - top - reserve - (hImg + 28)) / 2);
+    return (
+      <div key={i} style={{ position: "absolute", left, top: y0, opacity: t >= at ? Math.min(1, s * 1.7) * show : 0 }}>
+        <div style={{ padding: 14, background: "#FFFFFF", boxShadow: "0 22px 50px rgba(0,0,0,0.25)", transform: `translateY(${(1 - s) * 80}px) rotate(${rotOf(i)}deg) scale(${0.92 + 0.08 * s})` }}>
+          <Img src={staticFile(im.src)} style={{ width: w, height: hImg, display: "block" }} />
+        </div>
+        {(im.legende || im.sous) && (
+          <div style={{ marginTop: 20, width: w + 28, textAlign: "center", opacity: ramp(t, at + 0.25, at + 0.5) }}>
+            <div style={{ fontFamily: F.sans, fontWeight: 700, fontSize: 34, color: sombre ? C.paperWarm : C.contrast }}>
+              {im.legende && nb(im.legende)}
+              {im.legende && im.sous && <span style={{ fontWeight: 400, fontStyle: "italic", color: sombre ? "rgba(242,242,242,0.7)" : C.inkSoft }}>{nb(" · " + im.sous)}</span>}
+              {!im.legende && im.sous && <span style={{ fontWeight: 400, fontStyle: "italic", fontSize: 30, color: sombre ? "rgba(242,242,242,0.7)" : C.inkSoft }}>{nb(im.sous)}</span>}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+  let corps: React.ReactNode;
+  if (sequence) {
+    // one photo at a time, each one large, from its cue to the cue of the next (the last one until the end of the scene)
+    corps = images.map((im, i) => {
+      const at = cue(cues, i, 0.15 + i * 3.2);
+      const next = i + 1 < images.length ? cue(cues, i + 1, at + 3.2) : 1e9;
+      const show = 1 - ramp(t, next - 0.05, next + 0.2);
+      if (t >= next + 0.25) return null;
+      const hImg = Math.min(maxH, (1700 * im.h) / im.w);
+      const left = (1920 - ((hImg * im.w) / im.h + 28)) / 2;
+      return bloc(im, i, hImg, left, at, show);
+    });
+  } else {
+    let hImg = maxH;
+    const wsum = (h: number) => images.reduce((a, im) => a + (h * im.w) / im.h + 28, 0) + gap * Math.max(0, images.length - 1);
+    if (wsum(hImg) > 1700) hImg = hImg * (1700 / wsum(hImg));
+    let x = (1920 - wsum(hImg)) / 2;
+    corps = images.map((im, i) => {
+      const left = x;
+      x += (hImg * im.w) / im.h + 28 + gap;
+      return bloc(im, i, hImg, left, cue(cues, i, 0.15 + i * 0.8), 1);
+    });
+  }
+  const yTampon = top + 20;
   return (
     <Paper drift={0} dark={sombre}>
-      {head && (
-        <div style={{ position: "absolute", left: 120, top: 96, right: 120 }}>
+      {(data?.eyebrow || data?.titre) && (
+        <div style={{ position: "absolute", left: 120, top: head ? 96 : 40, right: 120 }}>
           {data?.eyebrow && (
             <Rise at={0.03}>
-              <Eyebrow size={30}>{nb(data.eyebrow)}</Eyebrow>
+              <Eyebrow size={head ? 30 : 28}>{nb(data.eyebrow)}</Eyebrow>
             </Rise>
           )}
           {data?.titre && (
@@ -906,31 +950,9 @@ export const Accrochage: React.FC<SceneProps> = ({ data, cues }) => {
           )}
         </div>
       )}
-      <AbsoluteFill style={{ transform: `scale(${kb})`, transformOrigin: "50% 55%" }}>
-        {images.map((im, i) => {
-          const w = (hImg * im.w) / im.h;
-          const left = x;
-          x += w + 28 + gap;
-          const at = cue(cues, i, 0.15 + i * 0.8);
-          const s = sp(at, { damping: 14, stiffness: 150 });
-          const rot = [-1.6, 1.3, -1.0, 1.8][i % 4];
-          return (
-            <div key={i} style={{ position: "absolute", left, top: y0, opacity: t >= at ? Math.min(1, s * 1.7) : 0 }}>
-              <div style={{ padding: 14, background: "#FFFFFF", boxShadow: "0 22px 50px rgba(0,0,0,0.25)", transform: `translateY(${(1 - s) * 80}px) rotate(${rot}deg) scale(${0.92 + 0.08 * s})` }}>
-                <Img src={staticFile(im.src)} style={{ width: w, height: hImg, display: "block" }} />
-              </div>
-              {(im.legende || im.sous) && (
-                <div style={{ marginTop: 22, width: w + 28, textAlign: "center", opacity: ramp(t, at + 0.25, at + 0.5) }}>
-                  {im.legende && <div style={{ fontFamily: F.sans, fontWeight: 700, fontSize: 34, color: sombre ? C.paperWarm : C.contrast }}>{nb(im.legende)}</div>}
-                  {im.sous && <div style={{ fontFamily: F.sans, fontStyle: "italic", fontSize: 28, color: sombre ? "rgba(242,242,242,0.7)" : C.inkSoft, marginTop: 4 }}>{nb(im.sous)}</div>}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </AbsoluteFill>
+      <AbsoluteFill style={{ transform: `scale(${kb})`, transformOrigin: "50% 55%" }}>{corps}</AbsoluteFill>
       {mots.length > 0 && (
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: 70, display: "flex", justifyContent: "center", gap: 20 }}>
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 40, display: "flex", justifyContent: "center", gap: 20 }}>
           {mots.map((m, j) => {
             const at = cue(cues, images.length + j, 99);
             const s = sp(at, { damping: 12, stiffness: 200 });
@@ -943,7 +965,7 @@ export const Accrochage: React.FC<SceneProps> = ({ data, cues }) => {
         </div>
       )}
       {data?.tampon && (
-        <div style={{ position: "absolute", right: data.tampon.x === undefined ? 170 : undefined, left: data.tampon.x, top: data.tampon.y ?? Math.max(60, y0 - 40) }}>
+        <div style={{ position: "absolute", right: data.tampon.x === undefined ? 170 : undefined, left: data.tampon.x, top: data.tampon.y ?? Math.max(60, yTampon - 40) }}>
           <StampMark at={cue(cues, data.tampon.k, 99)} text={data.tampon.text} size={data.tampon.size ?? 72} rotate={-6} />
         </div>
       )}
@@ -1267,7 +1289,8 @@ export const Gaufre: React.FC<SceneProps> = ({ data, cues }) => {
 /* data: { eyebrow, lignes: [string], verdict?, side?, y?, x?, w?,     */
 /*   size?, verdictSize? }: one line per entry of lignes; verdict       */
 /*   set on the side of the edge (right if side = right)                */
-/* cues: [carte, barre, verdict]                                        */
+/* cues: [carte, barre, verdict]; with data.parLigne: plus one cue per  */
+/*   line (cues[3 + i]): the line enters on its word, the card stays put */
 export const Croyance: React.FC<SceneProps> = ({ data, cues }) => {
   const t = useT();
   const sp = useSpringAt();
@@ -1299,8 +1322,10 @@ export const Croyance: React.FC<SceneProps> = ({ data, cues }) => {
           <div style={{ marginTop: 10 }}>
             {lignes.map((l, i) => {
               const kb = ramp(t, cb + i * 0.22, cb + i * 0.22 + 0.32, easeStd);
+              const cl = data?.parLigne ? cue(cues, 3 + i, 99) : 0;   // room is reserved: the card does not move when a line arrives
+              const pl = data?.parLigne ? sp(cl, { damping: 14, stiffness: 190 }) : 1;
               return (
-                <div key={i} style={{ position: "relative", width: "fit-content", whiteSpace: "nowrap", fontFamily: F.display, fontStyle: "italic", fontSize: size, lineHeight: 1.12, color: kb > 0 ? C.inkSoft : C.contrast, marginRight: 14 }}>
+                <div key={i} style={{ position: "relative", width: "fit-content", whiteSpace: "nowrap", fontFamily: F.display, fontStyle: "italic", fontSize: size, lineHeight: 1.12, color: kb > 0 ? C.inkSoft : C.contrast, marginRight: 14, opacity: data?.parLigne ? (t >= cl ? Math.min(1, pl * 2) : 0) : 1, transform: data?.parLigne ? `translateX(${(1 - pl) * 40}px)` : undefined }}>
                   {nb(l)}
                   <div style={{ position: "absolute", left: -6, top: "54%", height: Math.max(5, size * 0.09), width: `calc(${kb * 100}% + ${kb * 12}px)`, background: C.accent, borderRadius: 4, transform: "rotate(-1.5deg)" }} />
                 </div>

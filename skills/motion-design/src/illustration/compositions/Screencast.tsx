@@ -200,7 +200,7 @@ const Ripple: React.FC<{ x: number; y: number; age: number; fps: number; camScal
 export const Screencast: React.FC<ScreencastProps> = (p) => {
   const frame = useCurrentFrame();
   const { fps, width: W, height: H } = useVideoConfig();
-  const [handle] = useState(() => delayRender("Chargement des fonts (screencast)"));
+  const [handle] = useState(() => delayRender("Loading fonts (screencast)"));
   useEffect(() => {
     loadFonts()
       .then(() => continueRender(handle))

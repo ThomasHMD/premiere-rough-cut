@@ -123,3 +123,15 @@ The editor stopped watching at the first join: "there is a bad join right at the
 - **Presentation said twice**: a name introduced, then the same name taken up after a pause with another sentence around it, is a retake said again, not an effect: keep the last one. A filler sentence that announces without saying anything, in the intro, goes (flag at least; in an intro, propose the cut). A repetition that tells (an anecdote taken up during a demo) is intended: leave it as a doubt, never a cut.
 - **When the user only reviews the start** of the rough cut, the intro pass is the sample of what they want: the first 30 seconds deserve the most care (filler sentences, doubled words), the rest of the rough cut holds as is.
 - **A collab insert shot without speech** (b-roll, voice-over later): the editor did not take a tight 12-shot sequence; they laid long shots continuously, sped up to 200%. For a b-roll made without speech, propose the long shots sped up first.
+
+## Lessons from comparing with a finished edit
+
+- **A leading "So," is not a rule**: cut it when it follows an enumeration closed by "etc." or a false start (the
+  repetition is what leaves), keep it otherwise.
+- **A sentence addressed to the viewer that announces a jump** ("See you in a second" before a skip in a demo) stays:
+  it is not an aside. An aside speaks to the assistant or to oneself ("here we go", reading notes).
+- **A long silence cut must give its edges back** as soon as there is speech (RMS peak above 0.15 of the 95th
+  percentile) within 1.5 s of its boundary: a short sentence glued to 10 s of note reading was swallowed.
+- **Listen to every join you changed**: glue 2.2 s before and 2.2 s after (`ffmpeg atrim` + concat, then `hear.py`).
+  `montage_qc.py` misses doubled words at joins, because whisper over the whole edit deduplicates them.
+- **Never raise a doubt on a word Premiere mistranscribed**: listen first.

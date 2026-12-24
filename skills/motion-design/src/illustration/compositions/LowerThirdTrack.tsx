@@ -37,7 +37,7 @@ const loadFonts = async () => {
 // CRITICAL: do NOT add a background here, or the transparency is lost.
 export const LowerThirdTrack: React.FC<AnimationScript> = (props) => {
   const { fps } = useVideoConfig();
-  const [handle] = useState(() => delayRender("Chargement des fonts (alpha track)"));
+  const [handle] = useState(() => delayRender("Loading fonts (alpha track)"));
 
   useEffect(() => {
     loadFonts()

@@ -54,7 +54,7 @@ Detecting defects alone (v1, below) tops out around 57% recall because
 | 3 | **Claude in context** | semantic analysis: spot retakes, false starts and stumbles by comparing Premiere's transcript with the script and with whisper. Rules below |
 | 4 | `silence_cuts.py` | silences >= 1.0 s between Premiere words, word ends realigned to the sound level, enumeration guard (short pauses between two short blocks = deliberate rhythm), noisy zone: flag or cut (see below). Defaults calibrated against finished edits: do not change them without re-measuring (see `references/lessons.md`, "Measuring") |
 | 5 | `apply_takes.py <work>` | the takes decided in step 3 are written to `takes.json` (word indices; hand-set boundaries or cuts in seconds are optional). The script puts boundaries in energy valleys, merges with the silences, melts the mute fragments left between two cuts, flags an isolated sound of under 0.25 s at a clip edge, then **gives every join its air**, writing `cuts_final.json`. **Air at the join**: 0.27 s after the last speech of the previous clip plus 0.28 s before the first speech of the next one, 0.55 s in all, a shortfall on one side being taken from the other (a retake almost never has a breath before it). Earlier, take cuts left only 0.22 s and the rough cut was rejected at the very first join ("you cut a sentence that is not finished"). It is measured on a speech mask (15% of the p95, islands under 0.07 s discarded, gaps under 0.09 s filled in), otherwise a tongue click or a consonant closure makes it look like there is no room. A `retake` or `faux_depart` with no 0.25 s of silence available is not cut; a `begaiement` or `correction` is removed mid-sentence and needs no air. A hand-set boundary is law. `protect` (keep a silence) only if the user asks |
-| 6 | `build_premiere_xml.py` | XMEML. Option `meta["audio_file"]`: point the audio to a full-length processed WAV (see Known limits). Several clips: one XML per clip, then `merge_xml.py output.xml "name" a.xml b.xml` = a single sequence, end to end |
+| 6 | `build_premiere_xml.py` | XMEML. Option `meta["audio_file"]`: point the audio to a full-length processed WAV (see Known limits). Several clips: one XML per clip, then `merge_xml.py output.xml "name" a.xml b.xml` = a single sequence, end to end. In `merge_xml.py`, `+60` between two XML files leaves 60 s of blank (to keep a video, its sponsor read and its extra shots apart); to lay a whole shot uncut, run `build_premiere_xml.py` with `{"cuts": []}` |
 | 6b | the edit, transcribed again | end-to-end check: concatenate the kept intervals of `audio.wav`, run whisper on it, and READ the text with the cut points. Catches what the other checks miss: silences left in the edit (an 8 s clip for 3 words), clipped words, a surviving failed take |
 | 7 | `qc_repeat_scan.py` | deterministic check: exit code 2 if a repeated 5-gram within 30 s survives in the edit, or if two words that follow a pause or a cut were already said less than 8 s of edit earlier (a take repeated with a variant). Every hit is checked against the script and by ear (`hear.py`): surviving retake (keep the LAST one) OR deliberate rhetoric (anaphora, enumerations) |
 | 7b | `montage_qc.py <work>` | the edit's audio is transcribed and read clip by clip, Premiere words (P) against whisper (W): exit code 2 on a blank > 1.6 s, a fragment < 1 s, or a **dry join** (less than `--min-air`, 0.30 s by default, of blank between the last speech of a clip and the first of the next, stutters and corrections excepted); it also reports, without blocking, a short word of more than 0.45 s at the start of a clip (a doubled word that Premiere writes once and whisper deduplicates: "The... the book"). A doubtful edge is checked with `hear.py audio.wav 12.3-14.0 ...` (whisper on isolated slices) |
@@ -104,6 +104,16 @@ Items with **empty text** are the PAUSES marked by Premiere (their duration cove
 More traps (words dated inside a silence, mute fragments, tiny islands): `references/lessons.md`.
 
 Take-cut boundaries: on the nearest **energy valley** of the word start, with the air budget of step 5 around the join. Describe cuts by **word indices**, not seconds: they survive a realignment.
+
+**Picking the right transcript**: `--rush` first follows the link stored in the project (MasterClip to transcript);
+choosing by duration gave a clip the transcript of another one when two durations were close. Without the link it
+falls back to the duration, with a warning. In `takes.json`, a `time_cuts` entry accepts a 6th element
+`{"manuel": true}`: hand-set boundaries that the air pass leaves alone (a very quiet word under the speech mask).
+
+**Stereo and dual mono**: with no panning, Premiere centers both mono tracks of a stereo clip, identical channels add
+up (+3 to +6 dB) and the voice clips in Premiere but not in QuickTime. When left equals right (mono mic recorded on
+two channels), `build_premiere_xml.py` detects it (60 s measured, `"audio_mono"` can be forced in `meta.json`) and lays
+a single A1 track; for true stereo it writes outputs and pan -1 / +1.
 
 ### Read voice-over, no Premiere transcript
 

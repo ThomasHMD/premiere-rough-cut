@@ -7,12 +7,11 @@ the clip, segment by segment of the sequence, and every overlay is placed and ch
 its box (text measured in the real fonts, rotation, animated entrance, stamp ring included)
 never cuts the head box, 3% margin included.
 
-Measure (once per sequence, after the rough cut is approved):
-    python3 zone_libre.py mesurer <clip.MOV> <clip>_timeline.json <_Illustration_work folder>
-        4 frames per segment -> Vision (face + person silhouette, tete.swift) -> tetes.json
-        (head box per segment, forbidden zone = box + 3%) and tetes-controle.jpg (contact sheet:
-        look at it once, a raised hand or a book in front of the face skews the measure;
-        a segment where the face is missing on one frame = median box of the video)
+Head boxes (once per sequence, after the rough cut is approved): automatic head detection is NOT part of this kit.
+Write tetes.json yourself from a few frames of each segment (boxes in px at 1920x1080; forbidden zone = head box
+plus a 3% margin):
+    {"clips": [{"clip": 0, "seq_in": 0.0, "seq_out": 12.5,
+                "tete": [800, 120, 1180, 640], "zone_interdite": [742, 88, 1238, 672]}]}
 
 In a plan.py:
     import zone_libre as Z
@@ -28,9 +27,7 @@ Croyance), preuves.tsx (Gif) of motion-design. When a component changes, its geo
 import json
 import math
 import re
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 W, H = 1920, 1080
@@ -72,7 +69,7 @@ def _police(fichier, wght=None, opsz=None):
         f = TTFont(FONTS / fichier)
         if "fvar" in f:
             from fontTools.varLib.instancer import instantiateVariableFont
-            f = instantiateVariableFont(f, {"wght": wght, "opsz": opsz})
+            f = instantiateVariableFont(f, {t: v for t, v in (("wght", wght), ("opsz", opsz)) if t in {a.axisTag for a in f["fvar"].axes}})
         _POL[k] = (f.getBestCmap(), f["hmtx"], f["head"].unitsPerEm)
     return _POL[k]
 
@@ -479,114 +476,6 @@ def boite_alpha(png, seuil=0.15):
     return [bb[0] * k, bb[1] * k, bb[2] * k, bb[3] * k]
 
 
-# --- head measure ----------------------------------------------------------------------------
-def _binaire():
-    src = ICI / "tete.swift"
-    cache = Path.home() / "Library" / "Caches" / "overlays"
-    cache.mkdir(parents=True, exist_ok=True)
-    out = cache / f"tete-{int(src.stat().st_mtime)}"
-    if not out.exists():
-        subprocess.run(["swiftc", "-O", str(src), "-o", str(out)], check=True)
-    return out
-
-
-def mesurer(rush, timeline, work):
-    from PIL import Image, ImageDraw
-    import statistics as st
-    clips = json.loads(Path(timeline).read_text())
-    tmp = Path(tempfile.mkdtemp(prefix="tetes-"))
-    jobs = []
-    for i, c in enumerate(clips):
-        d = c["src_out"] - c["src_in"]
-        for f in (0.1, 0.35, 0.6, 0.9):
-            out = tmp / f"c{i:02d}-{f:.2f}.jpg"
-            # several clips in the sequence: each segment carries its media, stored next to the first clip
-            src = Path(rush).with_name(c["media"]) if c.get("media") else Path(rush)
-            subprocess.run(["nice", "-n", "10", "ffmpeg", "-v", "error", "-ss", f"{c['src_in'] + f * d:.3f}", "-i", str(src),
-                            "-frames:v", "1", "-q:v", "3", "-vf", f"scale={W}:{H}", str(out)], check=True)
-            jobs.append([i, f, 0, 0, str(out)])
-    (tmp / "frames.json").write_text(json.dumps(jobs))
-    subprocess.run(["nice", "-n", "10", str(_binaire()), str(tmp / "frames.json"), str(tmp / "vision.json")], check=True)
-    vis = {r["file"]: r for r in json.loads((tmp / "vision.json").read_text())}
-    GW, GH = 384, 216
-    CX, CY = W / GW, H / GH
-    par_image = []
-    for i, f, _, _, path in jobs:
-        r = vis.get(path)
-        if not r or not r["faces"]:
-            par_image.append({"clip": i, "f": f, "path": path})
-            continue
-        fx0, fy0, fx1, fy1, _ = max(r["faces"], key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
-        fx0, fx1, fy0, fy1 = fx0 * W, fx1 * W, fy0 * H, fy1 * H
-        fw, fh = fx1 - fx0, fy1 - fy0
-        m = r.get("mask") or []
-        # top of the hair: middle columns of the face (a raised hand at the side does not count)
-        cx0, cx1 = int((fx0 + 0.2 * fw) / CX), int((fx1 - 0.2 * fw) / CX)
-        top = next((gy for gy in range(GH) if m and m[gy][cx0:cx1 + 1].count("1") >= 2), None)
-        # width: hair and ears, from the top to the eyes, continuous run around the middle of the
-        # face (a hand that does not touch the head does not enter), at most ±45% of the face
-        hx0, hx1 = fx0, fx1
-        lim0, lim1 = max(0, int((fx0 - 0.45 * fw) / CX)), min(GW - 1, int((fx1 + 0.45 * fw) / CX))
-        mid = int((fx0 + fx1) / 2 / CX)
-        if top is not None:
-            for gy in range(top, min(GH, int((fy0 + 0.35 * fh) / CY))):
-                row = m[gy]
-                if row[mid] != "1":
-                    continue
-                a = b = mid
-                while a - 1 >= lim0 and row[a - 1] == "1":
-                    a -= 1
-                while b + 1 <= lim1 and row[b + 1] == "1":
-                    b += 1
-                hx0, hx1 = min(hx0, a * CX), max(hx1, (b + 1) * CX)
-        ht = top * CY if top is not None else fy0 - 0.45 * fh
-        par_image.append({"clip": i, "f": f, "path": path, "tete": [round(hx0), round(ht), round(hx1), round(fy1 + 0.3 * fh)]})
-    boites = {}
-    for p in par_image:
-        if "tete" in p:
-            c = boites.get(p["clip"], [9e9, 9e9, -9e9, -9e9])
-            t = p["tete"]
-            boites[p["clip"]] = [min(c[0], t[0]), min(c[1], t[1]), max(c[2], t[2]), max(c[3], t[3])]
-    med = [round(st.median(b[k] for b in boites.values())) for k in range(4)]
-    out = []
-    for i, c in enumerate(clips):
-        imgs = [p for p in par_image if p["clip"] == i]
-        repli = any("tete" not in p for p in imgs) or i not in boites
-        b = med if repli else boites[i]
-        mx, my = MARGE * W, MARGE * H
-        out.append({"clip": i, "seq_in": round(c["seq_in"], 3), "seq_out": round(c["seq_out"], 3), "tete": b, "repli": repli,
-                    "zone_interdite": [round(max(0, b[0] - mx)), round(max(0, b[1] - my)), round(min(W, b[2] + mx)), round(min(H, b[3] + my))]})
-    work = Path(work)
-    (work / "tetes.json").write_text(json.dumps({"rush": Path(rush).name, "marge": MARGE, "clips": out}, indent=0))
-    # contact sheet: boxes per frame (yellow) and forbidden zone of the segment (red)
-    w, h, cols = 320, 180, 6
-    sheet = Image.new("RGB", (cols * (w + 4) + 4, ((len(out) + cols - 1) // cols) * (h + 16) + 4), (30, 30, 30))
-    dr = ImageDraw.Draw(sheet)
-    for k, c in enumerate(out):
-        imgs = [p for p in par_image if p["clip"] == k]
-        best = max(imgs, key=lambda p: (p.get("tete", [0, 0, 0, 0])[2] - p.get("tete", [0, 0, 0, 0])[0]))
-        im = Image.open(best["path"]).convert("RGB")
-        d = ImageDraw.Draw(im)
-        for p in imgs:
-            if "tete" in p and not c["repli"]:
-                d.rectangle(p["tete"], outline=(255, 255, 0), width=4)
-        d.rectangle(c["zone_interdite"], outline=(255, 0, 0), width=7)
-        x, y = 4 + (k % cols) * (w + 4), 4 + (k // cols) * (h + 16)
-        sheet.paste(im.resize((w, h)), (x, y))
-        dr.text((x + 2, y + h + 2), f"segment {k} seq {c['seq_in']:.0f}s zone {c['zone_interdite']}" + (" fallback" if c["repli"] else ""), fill=(230, 230, 230))
-    sheet.save(work / "tetes-controle.jpg", quality=80)
-    for p in tmp.iterdir():
-        p.unlink()
-    tmp.rmdir()
-    xs = [c["zone_interdite"][2] for c in out]
-    print(f"{len(out)} segments, {sum(c['repli'] for c in out)} on fallback; right edge of the forbidden zone: "
-          f"median {sorted(xs)[len(xs) // 2]} px, maximum {max(xs)} px -> {work / 'tetes.json'}")
-
-
 if __name__ == "__main__":
-    a = sys.argv[1:]
-    if len(a) == 4 and a[0] == "mesurer":
-        mesurer(*a[1:])
-    else:
-        print(__doc__)
-        sys.exit(1)
+    print(__doc__)
+    sys.exit(1)

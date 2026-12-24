@@ -80,7 +80,7 @@ AIR_MIN = 0.25      # below this, the cut lands in the middle of speech: we do n
 # that dip and the kept sentence stops dead.
 TH_PAROLE = P95 * 0.15
 TROU_MAX = 0.09
-BLIP_MAX = 0.07     # une syllabe dure plus longtemps ; en dessous c'est un claquement
+BLIP_MAX = 0.07     # a syllable lasts longer; below that it is a click
 
 _parole = rms > TH_PAROLE
 # First the islands too short to be a syllable (tongue click, mouse, key click): without
@@ -234,9 +234,12 @@ for a, b, typ, conf, why in takes.get("flags", []):
                   "end": round(min(words[b]["end"], words[b]["start"] + 0.6), 2),
                   "decision": "flag", "confidence": conf, "type": typ, "reason": why})
 # Cuts given in seconds (noise, a false start Premiere did not transcribe: seen at QC).
-for t0, t1, typ, conf, why in takes.get("time_cuts", []):
+# Optional 6th element {"manuel": true}: boundaries that rule (the air pass does not touch
+# them). Typical case: a word said very low, under the speech mask, that the air of the join ate.
+for t0, t1, typ, conf, why, *opt in takes.get("time_cuts", []):
     sem.append({"start": float(t0), "end": float(t1), "decision": "disable",
-                "confidence": conf, "type": typ, "reason": why})
+                "confidence": conf, "type": typ, "reason": why,
+                "manuel": bool(opt and opt[0].get("manuel"))})
 
 sil = json.loads((W / "cuts_silence.json").read_text())["cuts"]
 # A removed take that starts right after a cut silence: its start moves back to the
@@ -388,7 +391,7 @@ for i, c in enumerate(merged):
     start, end = round(fin_a + air_a, 2), round(debut_b - air_b, 2)
     if end - start > 0.05:
         if abs(start - c["start"]) > 0.02 or abs(end - c["end"]) > 0.02:
-            print(f"air du raccord {c['start']:.2f}->{c['end']:.2f} : "
+            print(f"join air {c['start']:.2f}->{c['end']:.2f} : "
                   f"{start:.2f}->{end:.2f} ({air_a:.2f} + {air_b:.2f} = {air_a + air_b:.2f} s)")
         c["start"], c["end"] = start, end
 

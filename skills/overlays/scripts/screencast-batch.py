@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """(Re)records and edits the demos of a video, each in the window the plan leaves it,
-and registers them on V2. Generalized from a video's own `demos.py`.
+and registers them on V2.
 
     python3 screencast-batch.py <rush> <demo-windows.json> [id…] [--rendu-seul]
 

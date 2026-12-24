@@ -198,7 +198,7 @@ const Allume: React.FC<{ at: number; dur?: number; monte?: number; children: Rea
 };
 
 /* ------------------------------------------------------------------ */
-/* Fiche technique : la langue de l'appareil (Courier Prime).           */
+/* Data sheet: the camera's own language (Courier Prime).              */
 
 export type Expo = { pose?: string; ouverture?: string; iso?: string; note?: string };
 
@@ -259,7 +259,7 @@ export const Fiche: React.FC<{ expo: Expo; at: number; align?: "left" | "right";
 
 /* ================================================================== */
 /* 1. nt-photo: a whole photo, with its shooting data sheet.          */
-/*    data : { src, orientation?, titre?, expo:{pose,ouverture,iso,note}, surtitre? } */
+/*    data: { src, orientation?, titre?, expo:{pose,ouverture,iso,note}, surtitre? } */
 /*    cues: [0] the photo lights up, [1] the sheet is written            */
 /* ================================================================== */
 
@@ -346,8 +346,8 @@ export const NtPhoto: React.FC<SceneProps> = ({ data, cues }) => {
 
 /* ================================================================== */
 /* 2. nt-pose: the exposure time in large type, the shutter, the streak. */
-/*    data : { valeur, unite?, sous?, note?, main? }                   */
-/*    cues : [0] l'iris s'ouvre, [1] le chiffre, [2] la note           */
+/*    data: { valeur, unite?, sous?, note?, main? }                   */
+/*    cues: [0] the iris opens, [1] the figure, [2] the note           */
 /* ================================================================== */
 
 /** Central shutter: the blades open then close. The speaker mentions it ("an iris"). */
@@ -460,8 +460,8 @@ export const NtPose: React.FC<SceneProps> = ({ data, cues }) => {
 
 /* ================================================================== */
 /* 3. nt-mur: 2 to 4 photos hung in the night, one per word.           */
-/*    data : { surtitre?, photos:[{src, legende?, portrait?}] }        */
-/*    cues : une par photo                                             */
+/*    data: { surtitre?, photos:[{src, legende?, portrait?}] }        */
+/*    cues: one per photo                                              */
 /* ================================================================== */
 
 export const NtMur: React.FC<SceneProps> = ({ data, cues }) => {
@@ -534,7 +534,7 @@ export const NtMur: React.FC<SceneProps> = ({ data, cues }) => {
 
 /* ================================================================== */
 /* 4. nt-citation: a sentence that lights up in the night.             */
-/*    data : { lignes:[], auteur?, source?, accent? }                  */
+/*    data: { lignes:[], auteur?, source?, accent? }                  */
 /* ================================================================== */
 
 export const NtCitation: React.FC<SceneProps> = ({ data, cues }) => {
@@ -595,7 +595,7 @@ export const NtCitation: React.FC<SceneProps> = ({ data, cues }) => {
 /* ================================================================== */
 /* 5. nt-fiche: a visual on the left, data lines on the right.         */
 /*    Serves a photographer (portrait + dates) and a camera.           */
-/*    data : { src, portrait?, surtitre, titre, sous?, lignes:[[k,v]] } */
+/*    data: { src, portrait?, surtitre, titre, sous?, lignes:[[k,v]] } */
 /* ================================================================== */
 
 export const NtFiche: React.FC<SceneProps> = ({ data, cues }) => {
@@ -688,7 +688,7 @@ export const NtFiche: React.FC<SceneProps> = ({ data, cues }) => {
 
 /* ================================================================== */
 /* 6. nt-titre: chapter card, the street lamp lights up behind it.     */
-/*    data : { surtitre?, titre, sous? }                               */
+/*    data: { surtitre?, titre, sous? }                               */
 /* ================================================================== */
 
 export const NtTitre: React.FC<SceneProps> = ({ data, cues }) => {
@@ -752,7 +752,7 @@ export const NtTitre: React.FC<SceneProps> = ({ data, cues }) => {
 /* ================================================================== */
 
 /* 7. nt-exif: the shooting data sheet placed in a corner.
-      data : { expo:{pose,ouverture,iso,note}, surtitre?, left?, bottom?, right? } */
+      data: { expo:{pose,ouverture,iso,note}, surtitre?, left?, bottom?, right? } */
 export const NtExif: React.FC<SceneProps> = ({ data, cues }) => {
   const t = useT();
   const c0 = cue(cues, 0, 0.05);
@@ -798,7 +798,7 @@ export const NtExif: React.FC<SceneProps> = ({ data, cues }) => {
 
 /* 8. nt-correction: what the speaker said, struck through; the right value next to it.
       Serves the deviations from the script found in the rough cut (a number, a name).
-      data : { dit, juste, note?, left?, top? } ; cues: [0] the card, [1] the strike, [2] the right value */
+      data: { dit, juste, note?, left?, top? } ; cues: [0] the card, [1] the strike, [2] the right value */
 export const NtCorrection: React.FC<SceneProps> = ({ data, cues }) => {
   const t = useT();
   const c0 = cue(cues, 0, 0.05);
@@ -861,7 +861,7 @@ export const NtCorrection: React.FC<SceneProps> = ({ data, cues }) => {
 };
 
 /* 9. nt-note: a word or a number that lights up like a sign, and stays.
-      data : { texte, sous?, left?, top?, size? } */
+      data: { texte, sous?, left?, top?, size? } */
 export const NtNote: React.FC<SceneProps> = ({ data, cues }) => {
   const t = useT();
   const c0 = cue(cues, 0, 0.05);

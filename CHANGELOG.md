@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.2.0
+
+**rough-cut**
+- Mono mic recorded on two channels: detected, one centered A1 track instead of two that add up and clip in Premiere. True stereo gets outputs and pan.
+- `extract_prproj_transcript.py --rush` follows the project's own link to the clip instead of guessing from the duration.
+- Known limit: a truly stereo clip and a dual mono clip do not have the same number of audio tracks, so `merge_xml.py` refuses to join them (set `"audio_mono": false` in `meta.json` of the dual mono one before building its XML).
+- `time_cuts` accept hand-set boundaries (`{"manuel": true}`), `merge_xml.py` accepts `+60` (60 s of blank between two XML files), the sequence duration is the end of the last clip.
+
+**overlays**
+- The Premiere guard now also refuses: frames without video, a b-roll used twice, a still shorter than 3 s, more than one deliverable XML, a conflict copy under its French name.
+- Reworking a delivery the editor touched: `--base-editor` checks that nothing of theirs is lost; `--verdict` requires a reviewer's OK on that very file.
+- New plan checks (photo duration and size, dates, "usually" next to a photo of the shoot, optional list of photographers).
+- `qc-sequence.py tenue` reads clips by role (full-screen or overlay), not by track number; new `autotest` subcommand.
+- The guard no longer reports V1 (the clip) as HIDDEN.
+- `rush_clips`: `"video": false` is ignored, the clip video stays continuous on V1.
+- The `versus` scene shows "vs" instead of "contre" between its two columns (`data.mot` to change it).
+- `timeline-from-prproj.py toutes-pistes`, `render-segments.py --xml-sortie`, new scene options (`sequence`, `fondu`, `coche`, `parLigne`, `decimals`).
+
+**Not in the kit**
+- Automatic head detection: `zone_libre.py mesurer` is gone (it needed a file the kit never shipped). Write `tetes.json` yourself, the placement and the checks work from it.
+
 ## 2.1.1
 
 - **Plugin version**: `plugin.json` now says 2.1.1 (2.1.0 still announced 2.0.0, so `/plugin` did not offer the update).
@@ -57,7 +78,7 @@ Sounds, from a user's feedback on three voice-over reels and from viewers' compl
 - **New: palette of real recordings** (`motion-design/scripts/palette-import.py`): a mapping file says which recording plays for which expected file name, with its role; the script builds `public/sfx/<palette>/` (mono 48 kHz, head silence trimmed, role level, peak capped at -9 dBFS). A missing sound falls back to the default palette. `--modele` writes an empty mapping.
 - **Lists without a scale by default**: `son.liste`, `son.vues` and `son.cascade` place one card per item (alternating variants); the rising scale stays available (`son.LISTES = "notes"`).
 - `mix.py`: true-peak limiter (4x oversampled, -1.5 dBTP), only when the peak exceeds it; a mix above -1 dBTP is refused (code 1). No more temporary file next to the output.
-- `palette-sonore.md`: three defaults (no approval sound mid-video, no sound on a problem announcement, lists without a scale), how to have the ear approve sounds, what works with real recordings, rights.
+- `sound-palette.md`: three defaults (no approval sound mid-video, no sound on a problem announcement, lists without a scale), how to have the ear approve sounds, what works with real recordings, rights.
 - `AGENTS.md`: Claude picks sounds without hearing them, and what shortens the user's answer.
 - `install.sh`: detects a python.org Python without certificates and offers to run its `Install Certificates.command`.
 
@@ -83,4 +104,4 @@ First distributed version.
 - **premiere-derush**: rough cut by take selection (Premiere transcript read from the `.prproj`, realigned on the audio, cross-checked with whisper.cpp and the script), silence cuts calibrated on finished edits, already-edited Premiere XML (FCP7), end-to-end checks.
 - **illustration-video**: timeline read from the `.prproj` after human correction, plan in sentence anchors, animated scenes, lower thirds, quotes, photos, b-rolls, GIFs, mail cards and screenshots, driven site demos, Premiere XML on separate tracks, QC chain, project-write guard.
 - **motion-design**: Remotion 4.0.529 workshop (scene catalog, lower thirds, demos), centralized neutral theme (`theme.ts`), free fonts (Inter, Source Serif 4), synthesized sound palette, example synth and score, EBU R128 mix.
-- Examples: `plan-example.py` (overlay plan), `screencast-exemple.json` (demo on a Wikipedia page).
+- Examples: `plan-example.py` (overlay plan), `screencast-example.json` (demo on a Wikipedia page).

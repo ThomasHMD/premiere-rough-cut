@@ -120,7 +120,7 @@ End-to-end site demo (about 2 min):
 
 ```bash
 cd ~/.claude/skills/overlays
-python3 scripts/screencast-record.py examples/screencast-exemple.json --out /tmp/demo-rec
+python3 scripts/screencast-record.py examples/screencast-example.json --out /tmp/demo-rec
 python3 scripts/screencast-render.py /tmp/demo-rec --out /tmp/demo.mp4 && open /tmp/demo.mp4
 ```
 

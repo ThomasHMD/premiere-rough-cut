@@ -248,7 +248,7 @@ What a long review of a photo book taught (plan with a flip-through of the book 
   piece of information); for an error said on camera, the same card, struck through on the word, with the right
   figure as the verdict.
 - **A book that already fills the frame** (cover held up to the lens): no 130% framing, it would crop the cover text.
-  A poem photographed whole: rotated if needed, cropped to the photo's ratio on the title and one stanza (`assets.py`).
+  A poem photographed whole: rotated if needed, cropped to the photo's ratio on the title and one stanza.
 - `stat-tag`: its `prefix` overlaps the number (`controle-texte.py` CHEVAUCHE); put the information in `label`.
 - **Stock b-roll: contact sheet of the WHOLE clip (one frame per second), then a chosen entry point**
   (`broll(..., entree=24.0)` becomes `inSec`/`outSec`). On 3 frames per variant, "hand passing a vintage film camera
@@ -275,8 +275,8 @@ What a long review of a photo book taught (plan with a flip-through of the book 
   "20 editions", "150 g"), in labels too: without it, "13 / 000 EUR".
 - **A shrunk card sticking out of the frame**: `zone_libre.py` sets the width of a `croyance` card in `w`, the
   component read `width` (always 540 px): a card brought down to 417 px started at the right abscissa and overflowed by
-  60 px on the right, text included, so `controle-texte.py` stayed silent. The component reads `w`; `contre-passe.py`
-  BORD refuses any overlay touching the edge of the frame.
+  60 px on the right, text included, so `controle-texte.py` stayed silent. The component reads `w`. No overlay
+  may touch the edge of the frame.
 - **Critical pass before the editor's review** (what the automatic checks let through): a contact sheet of two frames
   per element (entry + 0.6 s, end - 0.3 s) on the preview, each element reread against the sentence it covers.
   Seven defects: a GIF anchored on the last word of a gag overran the next subject by 4 s (anchor it at the start of

@@ -108,8 +108,10 @@ def nom_livraison(base_dir: Path, base: str, version: str) -> str:
     """Readable name of a delivery, the one the editor looks for in the Finder and in Premiere: "<number> Illustration V1"
     (number read from the name of the video folder, otherwise the clip name). It replaced technical names
     such as premiere-sequence-<clip>.xml, animations-<clip>/, sons-<clip>.md and the sequence <clip>_ILLU_AUTO."""
-    m = re.match(r"Vid[ée]o (\d+)", base_dir.name)  # fr-ok
-    return f"{m.group(1) if m else base} Illustration {version.upper()}"
+    m = (re.match(r"Vid[ée]o (\d+)", unicodedata.normalize("NFC", base_dir.name))  # fr-ok
+         or re.match(r"Vid[ée]o (\d+)", unicodedata.normalize("NFC", base_dir.parent.name)))  # fr-ok (some sync tools return NFD names; script kept in an Illustration/ subfolder)
+    v = version.upper() if re.fullmatch(r"v\d+", version, re.I) else version   # "V2" in capitals, any other word as typed
+    return f"{m.group(1) if m else base} Illustration {v}"
 
 
 def slugify(s: str, max_len: int = 40) -> str:
@@ -1223,6 +1225,7 @@ def build_xml(rush: Path, rendered: list[dict], sfx_clips: list[dict],
     print("  Premiere guard: OK (order, files, durations, sync, sounds, hiding)")
 
 
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("rush", help="Path to the video clip")
@@ -1253,6 +1256,9 @@ def main():
     parser.add_argument("--suffixe", default="",
                         help="Version of the delivery (\"v2\"): \"<number> Illustration V2.xml\", \"... - rendus/\", \"... - sons\"; the version already imported by the editor is never rewritten (its files are "
                              "referenced by their Premiere project)")
+    parser.add_argument("--xml-sortie", default="",
+                        help="Write the XML (and the sound list next to it) to this path instead of \"<number> Illustration <version>.xml\": "
+                             "redo an XML without touching a delivery already taken further elsewhere (insert added by hand)")
     parser.add_argument("--rendus-de", default="",
                         help="Version whose renders are reused (\"v2\") when only the XML changes: \"<number> Illustration V2 - rendus/\" "
                              "is used as is (cache), the XML and the sounds take --suffixe (re-synced zooms, 2 GB "
@@ -1668,9 +1674,18 @@ def main():
     if (rendered or broll_clips or photo_clips) and not args.dry_run:
         rush_frames = 0 if args.no_rush else seq_frames(probe_video_duration(rush), fps)
         total_frames = max(seq_frames(max_end_sec, fps), rush_frames)
+        if script.get("rush_clips"):   # sequence built from pieces: its duration is that of its pieces, not of the raw clip
+            total_frames = max(seq_frames(max_end_sec, fps), max(seq_frames(pc["start"] + pc["out"] - pc["in"], fps) for pc in script["rush_clips"]))
         out_xml = base_dir / f"{nom}.xml"
+        if args.xml_sortie:
+            out_xml = Path(args.xml_sortie)
         # Pieces of the clip placed by the script (reel): seconds → sequence frames, keys relative to the clip
         rush_pieces = []
+        if any(pc.get("video") is False for pc in script.get("rush_clips", [])):
+            # RULE: the video of the clip stays CONTINUOUS on V1 under every b-roll and every scene (a "sound only"
+            # piece left black as soon as a b-roll was removed in Premiere, and one-frame gaps at the joins).
+            # "video: false" is therefore ignored.
+            print("  (rush_clips: \"video: false\" ignored, the clip video stays continuous on V1)")
         for pc in script.get("rush_clips", []):
             s0, s1 = seq_frames(pc["start"], fps), seq_frames(pc["start"] + pc["out"] - pc["in"], fps)
             # video: <in> at the media's frame rate (Premiere reads in / 29.97 on an NTSC clip: a reel started
@@ -1678,7 +1693,7 @@ def main():
             ntsc_rush = bool(rush_meta["ntsc"])
             rush_pieces.append({"start_frame": s0, "end_frame": s1, "in_frame": round(pc["in"] * fps), "ntsc": ntsc_rush,
                                 "in_frame_v": round(pc["in"] * fps * (1000 / 1001 if ntsc_rush else 1.0)),
-                                "scale": pc.get("scale", 100.0), "video": pc.get("video", True), "cy": pc.get("cy"),
+                                "scale": pc.get("scale", 100.0), "video": True, "cy": pc.get("cy"),
                                 "cles": [(max(0, min(s1 - s0 - 1, round((t - pc["in"]) * fps))), x) for t, x in pc["cles"]]})
         if rush_pieces:
             rush_frames = 0
@@ -1704,7 +1719,7 @@ def main():
         if zooms:
             print(f"     V2 = {len(zooms)} zooms on the speaker's camera (above their V1)")
         if releve:
-            ecrire_releve(releve, rush, base_dir / f"{nom} - sons")
+            ecrire_releve(releve, rush, out_xml.with_name(f"{out_xml.stem} - sons"))
         print(f"  → File > Import in Premiere:")
         print(f"     V1 = clip ({rush_frames} frames)")
         if broll_clips or photo_clips:

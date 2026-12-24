@@ -50,6 +50,19 @@ const Marque: React.FC<{ lignes: Rect[]; at: number; mode: string; scale: number
   const total = lignes.reduce((a, l) => a + l[2], 0) || 1;
   const dur = 0.5;
   let acc = 0;
+  if (mode === "coche") {
+    // ticked box: a red disc with a white tick placed on the box, at the start of the line (the line
+    // rect = [x, y, w, h] of the label; the box is 14 px from its left edge, at 44% of its height)
+    return (
+      <>
+        {lignes.map(([x, y, , h], i) => (
+          <div key={i} style={{ position: "absolute", left: x + 14 - 17, top: y + h * 0.44 - 17 }}>
+            <Check at={at} size={34} />
+          </div>
+        ))}
+      </>
+    );
+  }
   if (mode === "cadre") {
     const x0 = Math.min(...lignes.map((l) => l[0])), y0 = Math.min(...lignes.map((l) => l[1]));
     const x1 = Math.max(...lignes.map((l) => l[0] + l[2])), y1 = Math.max(...lignes.map((l) => l[1] + l[3]));
@@ -97,7 +110,9 @@ const Marque: React.FC<{ lignes: Rect[]; at: number; mode: string; scale: number
 /* Proof: a document (mail, web page, photo) that the camera moves across */
 /* data: { src, w, h, kind: mail|web|photo, url?, caption?,            */
 /*          etapes: [{ lignes?: Rect[], box?: Rect, mode?, zoom? }],     */
-/*          tampons?: [{ text, k, x?, y? }], notes?: [{ text, k, accent? }] } */
+/*          tampons?: [{ text, k, x?, y? }], notes?: [{ text, k, accent? }],  */
+/*          fondu?: true (photo: the paper fade under the notes, as for a mail) } */
+/* step mode "coche": a ticked box (red disc) on each line.            */
 /* cues: one moment per step (the camera has arrived, the mark          */
 /*        draws itself), then those that stamps and notes designate by `k`. */
 /* Calm camera: a single movement per step, 0.9 s, started 0.6 s before */
@@ -276,7 +291,7 @@ export const Preuve: React.FC<SceneProps> = ({ data, cues }) => {
           </div>
         </div>
       </AbsoluteFill>
-      {kind !== "photo" && bande > 0 && (
+      {(kind !== "photo" || data?.fondu) && bande > 0 && (
         // only in close shot: in wide shot the document is already under the banner
         <AbsoluteFill
           style={{
@@ -330,7 +345,7 @@ export const Gif: React.FC<SceneProps> = ({ data, cues }) => {
           opacity: Math.min(1, s * 1.8),
         }}
       >
-        <div style={{ width: w, height: h, overflow: "hidden", background: "#000" }}>
+        <div style={{ position: "relative", width: w, height: h, overflow: "hidden", background: "#000" }}>
           <Loop durationInFrames={loop}>
             <OffthreadVideo src={staticFile(data?.src ?? "")} muted style={{ width: w, height: h, objectFit: "cover" }} />
           </Loop>
@@ -491,7 +506,7 @@ export const Dialogue: React.FC<SceneProps> = ({ data, cues }) => {
 
 /* ================================================================== */
 /* Timeline: dated milestones on a line, each revealed on its word.   */
-/* data: { eyebrow, titre, jalons: [{ annee, texte, k, img? }],        */
+/* data: { eyebrow, titre, jalons: [{ annee, texte, k, img? }], anneeSize? (one size for the subheadings), */
 /*          tampon?: { text, k } } ; k = -1: visible from the start */
 export const Frise: React.FC<SceneProps> = ({ data, cues }) => {
   const t = useT();
@@ -530,13 +545,14 @@ export const Frise: React.FC<SceneProps> = ({ data, cues }) => {
           <React.Fragment key={i}>
             <div style={{ position: "absolute", left: x - 16, top: ly - 16, width: 32, height: 32, borderRadius: 32, background: col, transform: `scale(${a})` }} />
             {j.img && (
-              <Img
-                src={staticFile(j.img)}
-                style={{ position: "absolute", left: x - 95, top: ly - 420, width: 190, boxShadow: shadow, transform: `translateY(${(1 - a) * 40}px)`, opacity: Math.min(1, a * 1.6) }}
-              />
+              // box under the heading (ends about 216 px) and above the date (ly - 120): placed at ly - 420 over 190 px
+              // wide, tall images ran into the heading
+              <div style={{ position: "absolute", left: x - 95, top: 250, width: 190, height: ly - 120 - 22 - 250, display: "flex", alignItems: "flex-end", justifyContent: "center", transform: `translateY(${(1 - a) * 40}px)`, opacity: Math.min(1, a * 1.6) }}>
+                <Img src={staticFile(j.img)} style={{ maxWidth: 190, maxHeight: "100%", boxShadow: shadow }} />
+              </div>
             )}
             <div style={{ position: "absolute", left: x - w / 2, width: w, top: ly - 120, textAlign: "center", transform: `translateY(${(1 - a) * 30}px)`, opacity: Math.min(1, a * 1.6) }}>
-              <div style={{ fontFamily: F.display, fontWeight: 400, fontSize: j.annee.length > 6 ? 42 : 68, lineHeight: 1, color: col, letterSpacing: "-0.02em" }}>{j.annee}</div>
+              <div style={{ fontFamily: F.display, fontWeight: 400, fontSize: data?.anneeSize ?? (j.annee.length > 6 ? 42 : 68), lineHeight: 1, color: col, letterSpacing: "-0.02em" }}>{j.annee}</div>
             </div>
             <div
               style={{
@@ -676,6 +692,7 @@ export const Duel: React.FC<SceneProps> = ({ data, cues }) => {
 /* Versus: two durations face to face ("3 days and 4 hours" against  */
 /* "1 business day"). data: { eyebrow, gauche: {label, valeur, note},  */
 /* droite: {...}, verdict? }; cues: [gauche, droite, verdict]         */
+/* mot?: the word between the two columns (default "vs").             */
 export const Versus: React.FC<SceneProps> = ({ data, cues }) => {
   const t = useT();
   const sp = useSpringAt();
@@ -710,7 +727,7 @@ export const Versus: React.FC<SceneProps> = ({ data, cues }) => {
       )}
       <AbsoluteFill style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 40 }}>
         {col(data?.gauche, 0, true)}
-        <div style={{ fontFamily: F.display, fontStyle: "italic", fontSize: 64, color: C.muted, opacity: ramp(t, cue(cues, 1, 2) - 0.2, cue(cues, 1, 2)) }}>contre</div>
+        <div style={{ fontFamily: F.display, fontStyle: "italic", fontSize: 64, color: C.muted, opacity: ramp(t, cue(cues, 1, 2) - 0.2, cue(cues, 1, 2)) }}>{data?.mot ?? "vs"}</div>
         {col(data?.droite, 1, false)}
       </AbsoluteFill>
       {data?.verdict && t >= va && (
